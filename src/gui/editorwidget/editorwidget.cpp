@@ -510,7 +510,7 @@ void EditorWidget::updateDoc( int )
 
 void EditorWidget::closeTab( int index )
 {
-    if( m_debuggerToolBar->isVisible() ) stop();
+    if( !m_debuggerToolBar->isHidden() ) stop(); // isVisible() is false if whole Editor is hidden
 
     m_docWidget->setCurrentIndex( index );
     if( !maybeSave() ) return;

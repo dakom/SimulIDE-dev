@@ -206,6 +206,7 @@ void CircuitWidget::createToolBars()
     m_circToolBar.setIconSize( QSize( fs, fs ) );
 
     m_circToolBar.addAction( settAppAct );
+    m_circToolBar.addAction( MainWindow::self()->editorAction() );
     QWidget* spacer = new QWidget();
     spacer->setFixedWidth( 15 );
     m_circToolBar.addWidget( spacer );

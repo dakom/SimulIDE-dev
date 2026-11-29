@@ -4,6 +4,7 @@
  ***( see copyright.txt file at root folder )*******************************/
 
 #include <QApplication>
+#include <QAction>
 #include <QFileDialog>
 #include <QSettings>
 #include <QStandardPaths>
@@ -39,6 +40,7 @@ MainWindow::MainWindow()
     m_pSelf   = this;
     m_circuitW = nullptr;
     m_autoBck = 15;
+    m_editorShare = 0.5;
     m_state = "■";
     m_revision = QString( REVNO ).remove("R").toInt();
     m_version = "SimulIDE_"+QString( APP_VERSION )+"-"+QString( REVNO );
@@ -120,8 +122,54 @@ void MainWindow::hideGui()
 {
     m_sidepanel->hide();
     m_editor->hide();
+    m_editorAct->setEnabled( false );
     m_circuitW->hideGui();
     Circuit::self()->setAutoBck( -1 );
+}
+
+void MainWindow::showEditor( bool show )
+{
+    QList<int> sizes = m_mainSplitter->sizes(); // Side panel, Circuit, Editor
+    bool hidden = m_editor->QWidget::isHidden();
+    int  handle = m_mainSplitter->handleWidth();
+
+    if( show && (hidden || sizes[2] == 0) )
+    {
+        int width = sizes[1];
+        if( hidden ) width -= handle; // Editor brings its handle back
+
+        m_editor->show();
+        sizes[2] = qRound( width*m_editorShare );
+        sizes[1] = width-sizes[2];
+        m_mainSplitter->setSizes( sizes );
+    }
+    else if( !show && !hidden )
+    {
+        int width = sizes[1]+sizes[2];
+        if( sizes[2] > 0 ) m_editorShare = double( sizes[2] )/width;
+
+        QWidget* focused = QApplication::focusWidget();
+        bool hadFocus = focused && m_editor->isAncestorOf( focused );
+
+        m_editor->hide();
+        sizes[1] = width+handle; // Give all the space to the Circuit, none to side panel
+        sizes[2] = 0;
+        m_mainSplitter->setSizes( sizes );
+
+        if( hadFocus ) CircuitView::self()->setFocus();
+    }
+    m_editorAct->setChecked( show );
+}
+
+void MainWindow::updateEditorAction() // Editor can also be collapsed by dragging
+{
+    m_editorAct->setChecked( !m_editor->QWidget::isHidden() && m_mainSplitter->sizes().at( 2 ) > 0 );
+}
+
+void MainWindow::openInEditor( QString file )
+{
+    if( m_editorAct->isEnabled() ) showEditor( true ); // Disabled if no Gui
+    m_editor->loadFile( file );
 }
 
 void MainWindow::keyPressEvent( QKeyEvent* event)
@@ -147,7 +195,11 @@ void MainWindow::readSettings()
 {
     restoreGeometry( m_settings->value("geometry" ).toByteArray());
     restoreState(    m_settings->value("windowState" ).toByteArray());
+    // Before restoreState(): window hasn't its final size yet, so can't use showEditor() here
+    m_editor->setVisible( m_settings->value("Editor/visible", true ).toBool() );
     m_mainSplitter->restoreState( m_settings->value("Centralsplitter/geometry").toByteArray());
+    updateEditorAction();
+    m_editorShare = m_settings->value("Editor/share", m_editorShare ).toDouble();
     CircuitWidget::self()->splitter()->restoreState( m_settings->value("Circsplitter/geometry").toByteArray());
 
     m_autoBck = 15;
@@ -171,6 +223,8 @@ void MainWindow::writeSettings()
     m_settings->setValue("geometry",  saveGeometry() );
     m_settings->setValue("windowState", saveState() );
     m_settings->setValue("Centralsplitter/geometry", m_mainSplitter->saveState() );
+    m_settings->setValue("Editor/visible", m_editorAct->isChecked() );
+    m_settings->setValue("Editor/share", m_editorShare );
     m_settings->setValue("Circsplitter/geometry", CircuitWidget::self()->splitter()->saveState() );
     m_settings->setValue( "theme", (int)ThemeManager::self()->theme() );
 
@@ -245,8 +299,26 @@ void MainWindow::setState( QString state )
     setWindowTitle( state+" "+m_version+" - "+m_file+changed );
 }
 
+void MainWindow::createEditorAction()
+{
+    QKeySequence keys( Qt::CTRL | Qt::SHIFT | Qt::Key_E );
+    QString text = tr("Show/Hide Code Editor");
+
+    m_editorAct = new QAction( QIcon(":/editorpanel.svg"), text, this );
+    m_editorAct->setToolTip( text+" ("+keys.toString( QKeySequence::NativeText )+")" );
+    m_editorAct->setStatusTip( text );
+    m_editorAct->setShortcut( keys );
+    m_editorAct->setCheckable( true );
+    m_editorAct->setChecked( true );
+    addAction( m_editorAct );
+
+    connect( m_editorAct, &QAction::triggered, this, &MainWindow::showEditor );
+}
+
 void MainWindow::createWidgets()
 {
+    createEditorAction(); // Used by CircuitWidget toolbar
+
     QWidget *centralWidget = new QWidget( this );
     setCentralWidget(centralWidget);
 
@@ -312,6 +384,7 @@ void MainWindow::createWidgets()
 
     m_editor = new EditorWindow( this );
     m_mainSplitter->addWidget( m_editor );
+    connect( m_mainSplitter, &QSplitter::splitterMoved, this, &MainWindow::updateEditorAction );
 
     baseWidgetLayout->addWidget( m_mainSplitter, 0, 0 );
 
@@ -323,6 +396,7 @@ void MainWindow::createWidgets()
 void MainWindow::updateIcons()
 {
     m_clearButton->setIcon( ThemeManager::self()->icon(":/remove.svg") );
+    m_editorAct->setIcon( ThemeManager::self()->icon(":/editorpanel.svg") );
     m_sidepanel->setTabIcon( 0, ThemeManager::self()->icon(":/ic2.png") );
     m_sidepanel->setTabIcon( 1, ThemeManager::self()->icon(":/complib.svg") );
     m_sidepanel->setTabIcon( 2, ThemeManager::self()->icon(":/files.svg") );
