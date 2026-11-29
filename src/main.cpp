@@ -10,7 +10,6 @@
 
 #include "mainwindow.h"
 #include "circuitwidget.h"
-#include "editorwindow.h"
 #include "batchtest.h"
 
 void myMessageOutput( QtMsgType type, const QMessageLogContext &context, const QString &msg )
@@ -123,7 +122,7 @@ int main( int argc, char *argv[] )
             }
             else{
                 QTimer::singleShot( 500, CircuitWidget::self()
-                                   , [arg]()->void{ EditorWindow::self()->loadFile( arg ); } );
+                                   , [arg]()->void{ MainWindow::self()->openInEditor( arg ); } );
             }
             break;
         }

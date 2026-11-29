@@ -17,6 +17,7 @@ class QVBoxLayout;
 class QLineEdit;
 class QPushButton;
 class QSplitter;
+class QAction;
 class QSettings;
 class ThemeManager;
 
@@ -49,6 +50,9 @@ class MainWindow : public QMainWindow
         QSettings* compSettings();
 
         void hideGui();
+
+        QAction* editorAction() { return m_editorAct; }
+        void openInEditor( QString file );
         
         void readSettings();
         
@@ -99,9 +103,12 @@ class MainWindow : public QMainWindow
     private slots:
         void searchChanged();
         void clearSearch();
+        void showEditor( bool show );
+        void updateEditorAction();
 
     private:
         void createWidgets();
+        void createEditorAction();
         void writeSettings();
         QString getFilePath( QString filename, QString directory );
 
@@ -137,6 +144,8 @@ class MainWindow : public QMainWindow
         QPushButton*   m_clearButton;
         FileWidget*    m_fileTree;
         EditorWindow*  m_editor;
+        QAction*       m_editorAct;
+        double         m_editorShare; // Of the width shared by Circuit and Editor
         QTabWidget*    m_sidepanel;
         
         QSplitter*  m_mainSplitter;

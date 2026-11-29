@@ -11,7 +11,6 @@
 #include "mainwindow.h"
 #include "circuit.h"
 #include "filewidget.h"
-#include "editorwindow.h"
 #include "componentlist.h"
 #include "thememanager.h"
 
@@ -54,7 +53,7 @@ void FileBrowser::cdUp()
 void FileBrowser::openInEditor()
 {
     QString path = m_fileSystemModel->filePath( currentIndex() );
-    EditorWindow::self()->loadFile( path );
+    MainWindow::self()->openInEditor( path );
 }
 
 void FileBrowser::openExternally()
@@ -88,7 +87,7 @@ void FileBrowser::open()
     else{
         if( path.endsWith(".sim2")
          || path.endsWith(".sim1") ) CircuitWidget::self()->loadCirc( path );
-        else                         EditorWindow::self()->loadFile( path );
+        else                         MainWindow::self()->openInEditor( path );
     }
 }
 
