@@ -16,9 +16,15 @@ class Esp32S3;
 bool esp32Trace();
 void esp32TraceLine( QString source, QByteArray* line, uint8_t byte );  // Logs at '\n'
 
-// Tell the user: always logged; also a message box, unless SimulIDE runs without its GUI
-// (-nogui), where a dialog would only get in the way. Any thread.
-void esp32Message( QString title, QString text );
+// Something the simulation carries on with (the firmware uses a peripheral nobody simulates,
+// SPI with DMA): one "WARNING" line in SimulIDE's output panel (under the circuit, where script
+// and debug messages go) and on stderr. Never a dialog: it must not block the GUI. Callers
+// de-duplicate it (Esp32S3::warning). Any thread.
+void esp32Warning( QString source, QString text );
+
+// Something that stops the simulation (no QEMU, no firmware, QEMU failed): an "ERROR" line in
+// the same places, and a message box, unless SimulIDE runs without its GUI (-nogui). Any thread.
+void esp32Error( QString source, QString text );
 
 // One ESP32-S3 peripheral register block, modelled from its TRM chapter.
 // QEMU forwards guest accesses inside [base, base+size) to read()/write(), at the exact

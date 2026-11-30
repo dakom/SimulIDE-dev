@@ -3,5 +3,6 @@
 # The test is picked with -D TEST=<name>, which compiles main/test_<name>.c.
 cmake_minimum_required(VERSION 3.22)
 set(COMPONENTS main)
+set(ENV{SIMULIDE_TEST} "${TEST}")   # main/CMakeLists.txt's requirements scan can't see TEST
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(simulide-esp32-test LANGUAGES C)

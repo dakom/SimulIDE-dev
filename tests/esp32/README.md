@@ -25,3 +25,6 @@ SimulIDE). SimulIDE's own options used here: `-nogui -run <ms> [-image file.png]
 and `SIMULIDE_ESP32_TRACE=1` (pads and console) or `=2` (also every bridged register access).
 | nano_reset | board | RST held low keeps the chip in reset; it boots on each release |
 | stubs | - | firmware using the RMT (not simulated): SimulIDE says so |
+| wifi | - | firmware starting Wi-Fi (not simulated): one warning, the simulation carries on |
+
+Every test also fails if the boot logs `o_code calibration fail` or, outside `wifi`, a radio warning.

@@ -230,7 +230,7 @@ void QemuLink::stop()
         m_process = nullptr;
     }
     if( !m_failMessage.isEmpty() ){
-        esp32Message( m_chip->idLabel(), m_failMessage );
+        esp32Error( m_chip->idLabel(), m_failMessage );
         m_failMessage.clear();
     }
     m_hasPending = false;

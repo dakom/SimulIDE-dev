@@ -54,7 +54,6 @@ void Esp32Spi::reset()
     m_intRaw = m_intEna = 0;
     m_busy = false;
     m_csActive = false;
-    m_dmaWarned = false;
     m_sck = m_mosi = m_miso = nullptr;        // Re-claimed with idle levels by updateRouting()
     for( Esp32Pin*& cs : m_cs ) cs = nullptr;
     m_bits.clear();
@@ -141,12 +140,9 @@ void Esp32Spi::startTransaction()
         int n = (REG( USER1 ) & 0xFF) + 1;
         for( int i=0; i<n; ++i ) m_bits.push_back( { -1, false } );
     }
-    if( (REG( 0x30 ) & (3u << 27)) && !m_dmaWarned ){   // DMA_CONF: DMA_RX_ENA / DMA_TX_ENA
-        m_dmaWarned = true;
-        QString msg = m_name+": SPI with DMA is not simulated, so this transfer is wrong.\n"
-                      "Use SPI_DMA_DISABLED in spi_bus_initialize() (transfers up to 64 bytes).";
-        esp32Message( m_chip->idLabel(), msg );
-    }
+    if( REG( 0x30 ) & (3u << 27) )              // DMA_CONF: DMA_RX_ENA / DMA_TX_ENA
+        m_chip->warning( m_name+" DMA", m_name+": SPI with DMA is not simulated, so this transfer is wrong. "
+                         "Use SPI_DMA_DISABLED in spi_bus_initialize() (transfers up to 64 bytes)." );
     int dataBits = (REG( MS_DLEN ) & 0x3FFFF) + 1;
     if( dataBits > 512 ) dataBits = 512;        // The buffer: no DMA here
     bool mosi = BIT( user, 27 ), miso = BIT( user, 28 ), fullDuplex = BIT( user, 0 );

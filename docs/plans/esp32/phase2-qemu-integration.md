@@ -43,15 +43,28 @@ backend:
 Every bridged register block, from the TRM (ESP-IDF's `soc/esp32s3/register` headers as the
 machine-readable reference): GPIO + IO_MUX + GPIO matrix (pad routing), UART0/1/2,
 USB-Serial/JTAG (serial part), LEDC, I2C0/1 (master), GP-SPI2/3 (master, CPU buffer), SENS
-(SAR ADC one-shot, temperature sensor stub).
+(SAR ADC one-shot, temperature sensor stub), and the internal analog I2C master at 0x6000_E000
+(`esp32anai2c.cpp`; not in the TRM, from ESP-IDF's `soc/regi2c_*.h`). That last one is what
+the ROM's `rom_i2c_readReg/writeReg` (ESP-IDF's `REGI2C_*`) use to reach BBPLL, the LDOs and
+the bandgap. QEMU reads 0 there, so ESP-IDF's `rtc_init()` used to poll the o_code calibration's
+done flags for 10 ms and print `W rtcinit: o_code calibration fail` on every boot. (Its eFuse is
+blank, so it calibrates itself, like a chip without calibration eFuses.) Now each slave is a
+register file, and the done flags (and `BBPLL_CAL_DONE`) are set at once.
 
-Not simulated: Wi-Fi and Bluetooth (QEMU doesn't either), USB-OTG, SPI with DMA (SimulIDE shows
-an error once), I2C slave mode, UART hardware flow control, the ADC's digital/continuous
+Not simulated: Wi-Fi and Bluetooth (QEMU doesn't either), USB-OTG, SPI with DMA (SimulIDE
+warns once per run), I2C slave mode, UART hardware flow control, the ADC's digital/continuous
 controller, RMT, MCPWM, PCNT, I2S, LCD_CAM, touch, deep sleep, the RTC GPIO matrix. Their
 registers read 0 and ignore writes, so firmware waiting on them hangs there (a polled "done"
 bit), times out (an interrupt with a timeout), or gets no output on its pins. For RMT, MCPWM,
 I2S, PCNT, LCD_CAM, USB-OTG and the radio, SimulIDE says which peripheral the firmware tried to
-use, on its first access in each run (`esp32stub.cpp`; a message box, or the log with -nogui).
+use, on its first access in each run (`esp32stub.cpp`). The radio's power-down registers,
+which `rtc_init()` writes in every app, don't count.
+
+Messages: problems the simulation carries on with (an unsimulated peripheral, SPI DMA) are a
+`WARNING <chip>: ...` line in the output panel under the circuit and on stderr, once per run
+for each peripheral, never a dialog. Problems that stop the simulation (no QEMU, no firmware,
+QEMU failed or stopped answering) are an `ERROR <chip>: ...` line in the same places, plus a
+message box unless SimulIDE runs with `-nogui`. (`esp32Warning` / `esp32Error`.)
 
 Other differences from the real board:
 - Every reset is a full system reset: `esp_restart()`, panics and watchdogs also reset all
@@ -356,7 +369,9 @@ New code in `src/microsim/cores/esp32s3/`, with the phase 1 `Esp32S3` chip as it
 Firmware is built with **ESP-IDF**.
 - `idf.py set-target esp32s3 && idf.py build` produces `build/flash_args`. Merge with
   `esptool.py --chip esp32s3 merge_bin --fill-flash-size 16MB -o flash.bin @flash_args`, which
-  SimulIDE can do itself when given the `build/` folder. `idf.py qemu` (the ESP-IDF QEMU
+  SimulIDE can do itself when given the `build/` folder. It reads the flash size from
+  `--flash-size` (ESP-IDF 6) or `--flash_size` (ESP-IDF 5), or from the bootloader's image
+  header when that says `detect`/`keep`. `idf.py qemu` (the ESP-IDF QEMU
   integration) is the reference for how ESP-IDF launches QEMU.
 - `sdkconfig` must match the Nano ESP32 hardware: 16 MB flash, octal PSRAM (if used).
 - **Console:** ESP-IDF's default console is UART0, which QEMU emulates. The real Nano ESP32 has

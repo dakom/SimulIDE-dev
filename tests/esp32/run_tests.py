@@ -66,8 +66,16 @@ def check_reset(trace, out):
     return ok, "boots at %s ms (expect 250, 750, 1250)" % ", ".join("%.1f" % b for b in boots)
 
 def check_stubs(trace, out):
-    ok = re.search(r"RMT.*isn't simulated", out) is not None
+    ok = re.search(r"WARNING .*RMT.*isn't simulated", out) is not None
     return ok, "SimulIDE named the unsimulated RMT" if ok else "no warning about the RMT"
+
+RADIO = r"WARNING .*Wi-Fi and Bluetooth radio.*isn't simulated"
+
+def check_wifi(trace, out):
+    # One warning however often the driver touches the radio, and the simulation carries on
+    warns = len(re.findall(RADIO, out))
+    ticks = len(re.findall(r"UART0: TEST wifi_tick", out))
+    return warns == 1 and ticks >= 4, "%d radio warning(s) (expect 1); the other core ticked %d times" % (warns, ticks)
 
 TESTS = {
     "gpio": (1500, check_gpio),
@@ -82,6 +90,8 @@ TESTS = {
     "nano_reset": (1600, check_reset, "gpio", False),
     # Firmware using a peripheral nobody simulates (RMT): SimulIDE must say so
     "stubs": (300, check_stubs),
+    # Firmware starting Wi-Fi: one warning, no dialog, no stop. esp_wifi_start() never returns.
+    "wifi": (500, check_wifi, "wifi", False),
 }
 
 def run(name, simulide):
@@ -112,6 +122,13 @@ def run(name, simulide):
     if checker:
         ok, why = checker(trace, out)
         results.append((name + "_trace", ok, why))
+    # Every boot: rtc_init()'s o_code calibration succeeds (the analog I2C model), and its radio
+    # power-down writes don't count as using the radio
+    bad = [w for w in ("o_code calibration fail",) if w in out]
+    if name != "wifi" and re.search(RADIO, out):
+        bad.append("radio warning")
+    if bad:
+        results.append((name + "_boot", False, ", ".join(bad)))
     if must_finish and not done:
         results.append((name + "_done", False, "firmware didn't finish (exit %d)" % p.returncode))
     if p.returncode != 0:

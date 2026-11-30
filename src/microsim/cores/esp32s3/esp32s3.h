@@ -7,6 +7,7 @@
 
 #include <vector>
 #include <QTemporaryDir>
+#include <QSet>
 
 #include "chip.h"
 
@@ -17,7 +18,6 @@ class Esp32Module;
 class Esp32Gpio;
 class Esp32Uart;
 class Esp32UsbJtag;
-class Esp32Stub;
 class QemuLink;
 
 // Espressif ESP32-S3 (as in the u-blox NORA-W106 on the Arduino Nano ESP32).
@@ -68,6 +68,11 @@ class Esp32S3 : public Chip
         void setIrqSource( int source, bool level );
         void routingChanged();
 
+        // esp32Warning(), once per run for each key (a peripheral's name): firmware touching an
+        // unsimulated block does so thousands of times
+        void warning( QString key, QString text );
+        bool warned( QString key ) { return m_warned.contains( key ); }
+
         void slotLoad();
         void slotOpenTerm( int num );
 
@@ -98,7 +103,7 @@ class Esp32S3 : public Chip
         IoPin*    m_enPin;
 
         std::vector<Esp32Module*> m_modules;
-        std::vector<Esp32Stub*> m_stubs;
+        QSet<QString> m_warned;            // warning() keys already reported in this run
         std::vector<int> m_irqSources;     // Interrupt-matrix sources, index = bridge IRQ line
         Esp32Gpio* m_gpio;
         Esp32Uart* m_uart[3];

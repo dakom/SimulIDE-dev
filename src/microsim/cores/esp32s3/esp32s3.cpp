@@ -19,6 +19,7 @@
 #include "esp32i2c.h"
 #include "esp32spi.h"
 #include "esp32sens.h"
+#include "esp32anai2c.h"
 #include "esp32stub.h"
 #include "qemulink.h"
 #include "itemlibrary.h"
@@ -44,12 +45,35 @@ static int esp32TraceLevel()
 }
 bool esp32Trace() { return esp32TraceLevel() >= 1; }
 
-void esp32Message( QString title, QString text )
+// One line in the output panel and on stderr. stderr at once, from this thread, so a headless
+// run never loses it; the panel from the GUI thread, which owns it. (Not qDebug(): SimulIDE's
+// handler would append to the panel from the simulation thread.)
+static void esp32Report( QString line )
 {
-    qDebug().noquote() << "ESP32-S3:" << title << "-" << text;
-    QMetaObject::invokeMethod( CircuitWidget::self(), [title, text](){
-        if( !CircuitWidget::self()->isHiddenGui() ) MessageBoxNB( title, text );
+    fprintf( stderr, "%s\n", line.toLocal8Bit().constData() );
+    QMetaObject::invokeMethod( CircuitWidget::self(), [line](){
+        CircuitWidget::self()->simDebugMessage( line );
     }, Qt::QueuedConnection );
+}
+
+void esp32Warning( QString source, QString text )
+{
+    esp32Report( "WARNING "+source+": "+text.simplified() );
+}
+
+void esp32Error( QString source, QString text )
+{
+    esp32Report( "ERROR "+source+": "+text.simplified() );
+    QMetaObject::invokeMethod( CircuitWidget::self(), [source, text](){
+        if( !CircuitWidget::self()->isHiddenGui() ) MessageBoxNB( source, text );
+    }, Qt::QueuedConnection );
+}
+
+void Esp32S3::warning( QString key, QString text )
+{
+    if( m_warned.contains( key ) ) return;
+    m_warned.insert( key );
+    esp32Warning( idLabel(), text );
 }
 
 static void traceBus( const char* op, uint32_t addr, uint32_t value, Esp32Module* m )
@@ -116,30 +140,32 @@ Esp32S3::Esp32S3( QString type, QString id )
     for( int i=0; i<2; ++i ) m_modules.push_back( new Esp32I2c( this, id, i ) );
     for( int i=2; i<4; ++i ) m_modules.push_back( new Esp32Spi( this, id, i ) );
     m_modules.push_back( new Esp32Sens( this, id ) );
+    m_modules.push_back( new Esp32AnaI2c( this ) );
 
     // Peripherals nobody simulates: tell the user when the firmware touches them
     // (ESP-IDF esp32s3.peripherals.ld / soc/reg_base.h). Keep these windows on 4 KB pages:
     // a window starting mid-page here (NRX at 0x6001CC00) made QEMU abort in
     // iotlb_to_section() during boot. (SENS, 0x6000_8800, has to share its page with QEMU's
     // RTC_CNTL model; it is exercised by every test.)
-    struct { const char* name; const char* what; uint32_t base, size; } stubs[] = {
-        { "RMT",     "remote control / IR / WS2812 pulse peripheral", 0x60016000, 0x1000 },
+    // The radio's quiet registers: its power-down controls, which ESP-IDF's rtc_init() writes in
+    // every app (rtc_sleep_pu(): BBPD_CTRL, NRXPD_CTRL, FE_GEN_CTRL, FE2_TX_INTERP_CTRL) and
+    // light sleep again. Without them every boot "used the radio".
+    struct { const char* name; const char* what; uint32_t base, size; QList<uint32_t> quiet; } stubs[] = {
+        { "RMT",     "remote control, IR and WS2812 pulse peripheral", 0x60016000, 0x1000 },
         { "MCPWM0",  "motor control PWM",                0x6001E000, 0x1000 },
         { "MCPWM1",  "motor control PWM",                0x6002C000, 0x1000 },
         { "I2S0",    "audio interface",                  0x6000F000, 0x1000 },
         { "I2S1",    "audio interface",                  0x6002D000, 0x1000 },
         { "PCNT",    "pulse counter",                    0x60017000, 0x1000 },
-        { "LCD_CAM", "parallel LCD / camera interface",  0x60041000, 0x1000 },
+        { "LCD_CAM", "parallel LCD and camera interface",  0x60041000, 0x1000 },
         { "USB-OTG", "USB OTG controller (TinyUSB)",     0x60080000, 0x40000 },
-        { "Wi-Fi/BT radio", "baseband, front end (Wi-Fi and Bluetooth)", 0x60005000, 0x2000 },  // FE2, FE
-        { "Wi-Fi/BT radio", "baseband (Wi-Fi and Bluetooth)", 0x6001C000, 0x2000 },  // NRX, BB
+        // The two radio windows share a name, so the user hears about the radio once
+        { "Wi-Fi and Bluetooth radio", "front end", 0x60005000, 0x2000, { 0x600050F0, 0x60006090 } },  // FE2, FE
+        { "Wi-Fi and Bluetooth radio", "baseband",  0x6001C000, 0x2000, { 0x6001CCD4, 0x6001D054 } },  // NRX, BB
         { "Bluetooth", "Bluetooth controller",           0x60011000, 0x1000 },
     };
-    for( auto& s : stubs ){
-        Esp32Stub* stub = new Esp32Stub( this, s.name, s.what, s.base, s.size );
-        m_modules.push_back( stub );
-        m_stubs.push_back( stub );
-    }
+    for( auto& s : stubs )
+        m_modules.push_back( new Esp32Stub( this, s.name, s.what, s.base, s.size, s.quiet ) );
 
     for( Esp32Module* m : m_modules )
         for( int src : m->irqSources() ) m_irqSources.push_back( src );
@@ -247,7 +273,7 @@ void Esp32S3::initialize()
 void Esp32S3::stamp()   // After every element's initialize(), including the UART engines'
 {
     m_enHigh = true;
-    for( Esp32Stub* s : m_stubs ) s->runStarted();   // Warn again in this run
+    m_warned.clear();                   // Warn again in this run
     if( m_enPin ) m_enPin->changeCallBack( this );
     resetPeripherals();
 
@@ -256,7 +282,7 @@ void Esp32S3::stamp()   // After every element's initialize(), including the UAR
     QString error;
     if( !startQemu( &error ) )
     {
-        esp32Message( idLabel(), error );
+        esp32Error( idLabel(), error );
         QMetaObject::invokeMethod( CircuitWidget::self(), [](){
             CircuitWidget::self()->powerCircOff();
         }, Qt::QueuedConnection );
@@ -412,33 +438,57 @@ QString Esp32S3::prepareFlash( QString* error )
     QDir buildDir = QFileInfo( argsFile ).absoluteDir();
     QStringList tokens = QString::fromUtf8( file.readAll() ).split( QRegularExpression("\\s+"), Qt::SkipEmptyParts );
 
-    int flashMB = 16;   // The Nano ESP32's flash
+    // esptool's options: ESP-IDF 5.x writes "--flash_size 16MB", 6.x "--flash-size 16MB"
+    // (esptool v5 renamed them; it accepts both, and "--opt=value"). Only the size matters
+    // here; "detect" or "keep" (CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE, signed apps) leave it
+    // to the image header below. Options without a value (--encrypt, --encrypt-files) are
+    // followed by an offset, so they don't take the next token.
+    QString sizeArg;
     QList<QPair<uint32_t,QString>> parts;
     for( int i=0; i<tokens.size(); ++i )
     {
         QString t = tokens.at(i);
-        if( t == "--flash_size" && i+1 < tokens.size() ){
-            QString s = tokens.at(++i);
-            if( s.endsWith("MB") ) flashMB = s.chopped(2).toInt();
+        if( t.startsWith("--") )
+        {
+            QString opt = t.mid( 2 ), value;
+            opt.replace('_', '-');
+            int eq = opt.indexOf('=');
+            if( eq >= 0 ){ value = opt.mid( eq+1 ); opt = opt.left( eq ); }
+            else if( i+1 < tokens.size() && !tokens.at(i+1).startsWith("0x") ) value = tokens.at(++i);
+            if( opt == "flash-size" ) sizeArg = value;
             continue;
         }
-        if( t.startsWith("--") ){ if( i+1 < tokens.size() && !tokens.at(i+1).startsWith("0x") ) ++i; continue; }
         bool ok = false;
         uint32_t offset = t.toUInt( &ok, 0 );
         if( ok && i+1 < tokens.size() ) parts.append( { offset, buildDir.absoluteFilePath( tokens.at(++i) ) } );
     }
-    if( flashMB != 2 && flashMB != 4 && flashMB != 8 && flashMB != 16 ) flashMB = 16;
+    if( parts.isEmpty() ){ *error = tr("No images listed in:\n")+argsFile; return ""; }
 
-    QByteArray image( flashMB << 20, (char)0xFF );
+    QList<QByteArray> images;
     for( auto& part : parts )
     {
         QFile bin( part.second );
         if( !bin.open( QFile::ReadOnly ) ){ *error = tr("Missing firmware part:\n")+part.second; return ""; }
-        QByteArray data = bin.readAll();
-        if( part.first + data.size() > (uint32_t)image.size() ){ *error = tr("Firmware doesn't fit the flash:\n")+part.second; return ""; }
-        image.replace( part.first, data.size(), data );
+        images.append( bin.readAll() );
     }
-    if( parts.isEmpty() ){ *error = tr("No images listed in:\n")+argsFile; return ""; }
+    int flashMB = 0;
+    if( sizeArg.endsWith("MB") ) flashMB = sizeArg.chopped(2).toInt();
+    for( int i=0; i<parts.size() && !flashMB; ++i )   // No size given: the bootloader's header says
+    {
+        const QByteArray& data = images.at(i);       // (byte 3, bits 7:4: 1, 2, 4, 8, 16 MB ...)
+        if( parts.at(i).first == 0 && data.size() > 3 && (uint8_t)data.at(0) == 0xE9 )
+            flashMB = 1 << (((uint8_t)data.at(3)) >> 4);
+    }
+    if( flashMB != 2 && flashMB != 4 && flashMB != 8 && flashMB != 16 ) flashMB = 16;  // The Nano ESP32's
+
+    QByteArray image( flashMB << 20, (char)0xFF );
+    for( int i=0; i<parts.size(); ++i )
+    {
+        const QByteArray& data = images.at(i);
+        uint32_t offset = parts.at(i).first;
+        if( offset + data.size() > (uint32_t)image.size() ){ *error = tr("Firmware doesn't fit the flash:\n")+parts.at(i).second; return ""; }
+        image.replace( offset, data.size(), data );
+    }
 
     QString path = m_tempDir->filePath("flash.bin");
     QFile out( path );

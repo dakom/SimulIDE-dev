@@ -61,5 +61,4 @@ class Esp32Spi : public Esp32Module, public eElement
         Esp32Pin* m_miso;
         Esp32Pin* m_cs[6];         // CS0..CS5 (SPI3 has CS0..CS2)
         bool m_csActive;           // Asserted now (stays so between transactions with CS_KEEP_ACTIVE)
-        bool m_dmaWarned;
 };
