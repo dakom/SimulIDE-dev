@@ -11,12 +11,12 @@
 # Then SimulIDE's build copies <out> into the app (data/qemu, or Contents/Resources/qemu on
 # macOS): see "QEMU for the ESP32-S3" in SimulIDE.pri.
 #
-# Needs: git, python3, ninja, pkg-config, and glib, pixman, libgcrypt, libslirp dev packages
-#   macOS:   brew install glib pixman libgcrypt libslirp ninja pkgconf
+# Needs: git, python3, ninja, pkg-config, and glib, pixman, libgcrypt dev packages
+#   macOS:   brew install glib pixman libgcrypt ninja pkgconf
 #   Linux:   apt install git python3 python3-venv ninja-build pkg-config libglib2.0-dev
-#                        libpixman-1-dev libgcrypt20-dev libslirp-dev
-#   Windows: MSYS2 MINGW64 shell, pacman -S git python ninja mingw-w64-x86_64-{toolchain,glib2,
-#                        pixman,libgcrypt,libslirp,pkgconf}
+#                        libpixman-1-dev libgcrypt20-dev patchelf
+#   Windows: MSYS2 MINGW64 shell, pacman -S git mingw-w64-x86_64-{gcc,glib2,libgcrypt,libiconv,
+#                        ninja,pixman,pkg-config,python}
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,7 +44,7 @@ if [ ! -f build.ninja ]; then
     extra=()
     case "$(uname -s)" in MINGW*|MSYS*) extra+=(--static) ;; esac
     "$src/configure" --target-list=xtensa-softmmu --without-default-features \
-        --enable-gcrypt --enable-pixman --enable-slirp --enable-stack-protector \
+        --enable-gcrypt --enable-pixman --disable-slirp --enable-stack-protector \
         --python=python3 --prefix="$out" --bindir=bin --datadir=share/qemu --with-suffix="" \
         --with-pkgversion="simulide" ${extra[@]+"${extra[@]}"}
 fi
@@ -66,7 +66,7 @@ Source: https://github.com/dakom/qemu commit $qemu_rev
 SimulIDE's tools/qemu/build-qemu.sh rebuilds it.
 
 Libraries bundled with it (lib/, or inside the .exe on Windows): pixman (MIT), libgcrypt,
-libgpg-error, glib, gettext/libintl (LGPL 2.1+), libslirp (BSD). Their sources are those of
+libgpg-error, glib, gettext/libintl (LGPL 2.1+). Their sources are those of
 the versions packaged by Homebrew / the Linux distribution / MSYS2 used for the build.
 
 esp32s3_rev0_rom.bin: the ESP32-S3 boot ROM image as distributed in Espressif's QEMU

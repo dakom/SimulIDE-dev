@@ -9,6 +9,8 @@ submodule `tools/qemu/qemu`: [github.com/dakom/qemu](https://github.com/dakom/qe
   raised while ESP-IDF had them disabled were lost)
 - `target/xtensa, hw/xtensa/esp32s3`: CCOUNT follows the CPU clock
 - `hw/misc`: the `simulide-bridge` device and `-machine esp32s3,simulide=host:port`
+- `meson`: don't compile slirp support when libslirp isn't there (built with `--disable-slirp`:
+  SimulIDE needs no QEMU networking, and MSYS2 no longer ships libslirp)
 
 Design: [docs/plans/esp32/phase2-qemu-integration.md](../../docs/plans/esp32/phase2-qemu-integration.md).
 
