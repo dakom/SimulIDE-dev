@@ -1,0 +1,70 @@
+# Builds the QEMU that runs ESP32-S3 firmware for SimulIDE (the tools/qemu/qemu submodule),
+# for the four platforms SimulIDE ships on. Each artifact is a self-contained folder that the
+# SimulIDE build copies into the app (see "QEMU for the ESP32-S3" in SimulIDE.pri).
+name: QEMU for ESP32
+
+on:
+  push:
+    paths:
+      - 'tools/qemu/**'
+      - '.gitmodules'
+      - 'src/microsim/cores/esp32s3/simulide_bridge_proto.h'
+      - '.github/workflows/qemu-esp32.yml'
+  pull_request:
+    paths:
+      - 'tools/qemu/**'
+      - 'src/microsim/cores/esp32s3/simulide_bridge_proto.h'
+  workflow_dispatch:
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14,     name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x86_64 }
+          - { os: ubuntu-22.04, name: linux-x86_64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true        # tools/qemu/qemu (shallow)
+      - name: Dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install glib pixman libgcrypt libslirp ninja pkgconf
+      - name: Dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config python3-venv patchelf \
+            libglib2.0-dev libpixman-1-dev libgcrypt20-dev libslirp-dev
+      - name: Build
+        run: tools/qemu/build-qemu.sh "$PWD/qemu-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-esp32-${{ matrix.name }}
+          path: qemu-out
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true        # tools/qemu/qemu (shallow)
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: >-
+            git python ninja
+            mingw-w64-x86_64-toolchain mingw-w64-x86_64-glib2 mingw-w64-x86_64-pixman
+            mingw-w64-x86_64-libgcrypt mingw-w64-x86_64-libslirp mingw-w64-x86_64-pkgconf
+      - name: Build
+        run: tools/qemu/build-qemu.sh "$PWD/qemu-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-esp32-windows-x86_64
+          path: qemu-out
