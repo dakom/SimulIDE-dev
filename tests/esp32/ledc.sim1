@@ -1,0 +1,9 @@
+<circuit version="1.2.0" rev="2300" stepSize="1000000" stepsPS="1000000" NLsteps="100000" reaStep="1000000" animate="0" width="3200" height="2400" >
+
+<item itemtype="Esp32S3" CircId="Esp32S3-1" mainComp="false" Show_id="true" Show_Val="false" Pos="-40,-104" rotation="0" hflip="1" vflip="1" label="ESP32-S3-1" idLabPos="0,-20" labelrot="0" valLabPos="0,0" valLabRot="0" Firmware="firmware/build/ledc" Quantum="100 µs" />
+
+
+
+
+
+</circuit>

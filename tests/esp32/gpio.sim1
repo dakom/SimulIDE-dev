@@ -1,0 +1,15 @@
+<circuit version="1.2.0" rev="2300" stepSize="1000000" stepsPS="1000000" NLsteps="100000" reaStep="1000000" animate="0" width="3200" height="2400" >
+
+<item itemtype="Esp32S3" CircId="Esp32S3-1" mainComp="false" Show_id="true" Show_Val="false" Pos="-40,-104" rotation="0" hflip="1" vflip="1" label="ESP32-S3-1" idLabPos="0,-20" labelrot="0" valLabPos="0,0" valLabRot="0" Firmware="firmware/build/gpio" Quantum="100 µs" />
+
+<item itemtype="Led" CircId="Led-2" mainComp="false" Show_id="false" Show_Val="false" Pos="72,80" rotation="0" hflip="1" vflip="1" label="Led-2" idLabPos="-16,-24" labelrot="0" valLabPos="0,0" valLabRot="0" Color="Yellow" Grounded="true" Threshold="2.4 V" MaxCurrent="0.03 A" Resistance="100 Ω" />
+
+<item itemtype="Clock" CircId="Clock-3" mainComp="false" Show_id="false" Show_Val="false" Pos="-104,-40" rotation="0" hflip="1" vflip="1" label="Clock-3" idLabPos="-16,-24" labelrot="0" valLabPos="0,0" valLabRot="0" Voltage="3.3 V" Freq="10 Hz" Always_On="true" Running="true" />
+
+<item itemtype="Clock" CircId="Clock-4" mainComp="false" Show_id="false" Show_Val="false" Pos="-104,-24" rotation="0" hflip="1" vflip="1" label="Clock-4" idLabPos="-16,-24" labelrot="0" valLabPos="0,0" valLabRot="0" Voltage="3.3 V" Freq="1 kHz" Always_On="true" Running="true" />
+
+<item itemtype="Connector" uid="connector-1" startpinid="Esp32S3-1-GPIO48" endpinid="Led-2-lPin" pointList="40,80,56,80" />
+<item itemtype="Connector" uid="connector-2" startpinid="Clock-3-outnod" endpinid="Esp32S3-1-GPIO5" pointList="-88,-40,-48,-40" />
+<item itemtype="Connector" uid="connector-3" startpinid="Clock-4-outnod" endpinid="Esp32S3-1-GPIO6" pointList="-88,-24,-48,-24" />
+
+</circuit>

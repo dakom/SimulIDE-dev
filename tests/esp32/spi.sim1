@@ -1,0 +1,23 @@
+<circuit version="1.2.0" rev="2300" stepSize="1000000" stepsPS="1000000" NLsteps="100000" reaStep="1000000" animate="0" width="3200" height="2400" >
+
+<item itemtype="Esp32S3" CircId="Esp32S3-1" mainComp="false" Show_id="true" Show_Val="false" Pos="-40,-104" rotation="0" hflip="1" vflip="1" label="ESP32-S3-1" idLabPos="0,-20" labelrot="0" valLabPos="0,0" valLabRot="0" Firmware="firmware/build/spi" Quantum="100 µs" />
+
+<item itemtype="ShiftReg" CircId="ShiftReg-5" mainComp="false" Show_id="true" Show_Val="false" Pos="200,-40" rotation="0" hflip="1" vflip="1" label="ShiftReg-5" idLabPos="-16,-24" labelrot="0" valLabPos="0,0" valLabRot="0" Tristate="false" />
+<item itemtype="Rail" CircId="Rail-6" mainComp="false" Show_id="false" Show_Val="true" Pos="120,-120" rotation="0" hflip="1" vflip="1" label="Rail-6" idLabPos="-16,-24" labelrot="0" valLabPos="-32,-4" valLabRot="0" Voltage="3.3 V" />
+<item itemtype="Node" CircId="Node-7" mainComp="false" Pos="100,40" />
+<item itemtype="Connector" uid="connector-1" startpinid="Esp32S3-1-GPIO38" endpinid="Node-7-0" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-2" startpinid="Node-7-1" endpinid="Esp32S3-1-GPIO47" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-3" startpinid="Node-7-2" endpinid="ShiftReg-5-in0" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-4" startpinid="Esp32S3-1-GPIO48" endpinid="ShiftReg-5-in1" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-5" startpinid="Rail-6-outnod" endpinid="ShiftReg-5-in2" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-6" startpinid="ShiftReg-5-out0" endpinid="Esp32S3-1-GPIO1" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-7" startpinid="ShiftReg-5-out1" endpinid="Esp32S3-1-GPIO2" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-8" startpinid="ShiftReg-5-out2" endpinid="Esp32S3-1-GPIO3" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-9" startpinid="ShiftReg-5-out3" endpinid="Esp32S3-1-GPIO4" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-10" startpinid="ShiftReg-5-out4" endpinid="Esp32S3-1-GPIO5" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-11" startpinid="ShiftReg-5-out5" endpinid="Esp32S3-1-GPIO6" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-12" startpinid="ShiftReg-5-out6" endpinid="Esp32S3-1-GPIO7" pointList="0,0,8,8" />
+<item itemtype="Connector" uid="connector-13" startpinid="ShiftReg-5-out7" endpinid="Esp32S3-1-GPIO8" pointList="0,0,8,8" />
+
+</circuit>
+
