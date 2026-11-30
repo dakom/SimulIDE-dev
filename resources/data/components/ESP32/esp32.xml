@@ -1,0 +1,7 @@
+<!DOCTYPE SimulIDE>
+
+<itemlib>
+    <itemset category="ESP32" type="Subcircuit" folder="esp32">
+        <item name="NanoESP32" info="Arduino Nano ESP32"/>
+    </itemset>
+</itemlib>

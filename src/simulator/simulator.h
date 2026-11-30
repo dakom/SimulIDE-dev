@@ -79,6 +79,7 @@ class Simulator : public QObject
         bool isPauseDebug() { return (m_state == SIM_PAUSED && m_debug == true); }
 
         uint64_t circTime() { return m_circTime; }
+        uint64_t nextEventTime() { return m_firstEvent ? m_firstEvent->eventTime : UINT64_MAX; }
 
         void timerEvent( QTimerEvent* e );
 

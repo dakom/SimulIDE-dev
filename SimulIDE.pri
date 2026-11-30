@@ -16,7 +16,8 @@ SOURCES      = $$files( $$PWD/src/*.cpp, true )
 HEADERS      = $$files( $$PWD/src/*.h, true )
 TRANSLATIONS = $$files( $$PWD/resources/translations/*.ts )
 FORMS       += $$files( $$PWD/src/*.ui, true )
-RESOURCES    = $$PWD/src/application.qrc
+RESOURCES    = $$PWD/src/application.qrc \
+               $$PWD/resources/data/components/components.qrc
 
 INCLUDEPATH += $$PWD/src \
     $$PWD/src/components \
@@ -65,6 +66,7 @@ INCLUDEPATH += $$PWD/src \
     $$PWD/src/microsim/cores/mcs65 \
     $$PWD/src/microsim/cores/z80 \
     $$PWD/src/microsim/cores/scripted \
+    $$PWD/src/microsim/cores/esp32s3 \
     $$PWD/src/microsim/modules \
     $$PWD/src/microsim/modules/memory \
     $$PWD/src/microsim/modules/usart \
@@ -96,7 +98,7 @@ LIBS += -lz
 
 win32 {
     OS = Windows
-    QMAKE_LIBS += -lwsock32
+    QMAKE_LIBS += -lwsock32 -lws2_32
     RC_ICONS += $$PWD/resources/icons/simulide.ico
 }
 linux {
@@ -175,3 +177,23 @@ message( "    "                               )
 message( "    Destination Folder:"            )
 message( $$TARGET_PREFIX                      )
 message( "-----------------------------------")
+
+# QEMU for the ESP32-S3 ------------------------------------------------------------------
+# Built by tools/qemu/build-qemu.sh (default output build_XX/qemu, or set SIMULIDE_QEMU_DIR).
+# When it's there, it ships inside SimulIDE: Contents/Resources/qemu in the macOS bundle,
+# data/qemu next to the executable elsewhere. Esp32S3::findQemu() looks in both places.
+QEMU_DIR = $$(SIMULIDE_QEMU_DIR)
+isEmpty( QEMU_DIR ): QEMU_DIR = $$PWD/build_XX/qemu
+exists( $$QEMU_DIR/bin ) {
+    macx: QEMU_DEST = $$TARGET_PREFIX/simulide.app/Contents/Resources/qemu
+    else: QEMU_DEST = $$TARGET_PREFIX/data/qemu
+    # Cross builds: set SIMULIDE_QEMU_DIR to a QEMU built for the target
+    contains( QMAKE_HOST.os, Windows ) {
+        QMAKE_POST_LINK += xcopy /E /I /Y /Q $$shell_quote($$shell_path($$QEMU_DIR)) $$shell_quote($$shell_path($$QEMU_DEST))
+    } else {
+        QMAKE_POST_LINK += mkdir -p $$shell_quote($$QEMU_DEST) && cp -R $$shell_quote($$QEMU_DIR)/. $$shell_quote($$QEMU_DEST)/
+    }
+    message( "    QEMU for the ESP32-S3: "$$QEMU_DIR )
+} else {
+    message( "    QEMU for the ESP32-S3 not found (tools/qemu/build-qemu.sh): ESP32 firmware won't run" )
+}

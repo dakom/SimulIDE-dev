@@ -1,1 +1,3 @@
 resources/qm/*.*
+build_XX/qemu/
+build_XX/qrc_components.cpp

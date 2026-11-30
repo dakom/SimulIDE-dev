@@ -1,0 +1,110 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by SimulIDE contributors                           *
+ *                                                                         *
+ ***( see copyright.txt file at root folder )*******************************/
+
+#pragma once
+
+#include <vector>
+#include <QTemporaryDir>
+
+#include "chip.h"
+
+class LibraryItem;
+class IoPin;
+class Esp32Pin;
+class Esp32Module;
+class Esp32Gpio;
+class Esp32Uart;
+class Esp32UsbJtag;
+class Esp32Stub;
+class QemuLink;
+
+// Espressif ESP32-S3 (as in the u-blox NORA-W106 on the Arduino Nano ESP32).
+//
+// Pins are the chip's GPIO0..GPIO48 (GPIO22..25 don't exist) plus EN, 3V3 and GND, with the
+// datasheet's 3.3 V electrical values (see Esp32Pin). The firmware runs in QEMU (Espressif's
+// fork plus SimulIDE's bridge, tools/qemu/); the pin-facing peripherals are modelled here, at
+// register level, from the ESP32-S3 Technical Reference Manual. See docs/plans/esp32/.
+class Esp32S3 : public Chip
+{
+    public:
+        Esp32S3( QString type, QString id );
+        ~Esp32S3();
+
+ static Component* construct( QString type, QString id );
+ static LibraryItem* libraryItem();
+
+        static constexpr int kGpioCount = 49;
+
+        // Properties
+        QString firmware() { return m_firmware; }
+        void setFirmware( QString f );
+
+        QString qemuPath() { return m_qemuPath; }
+        void setQemuPath( QString p ) { m_qemuPath = p; }
+
+        double quantum() { return m_quantum; }    // Seconds
+        void setQuantum( double q );
+
+        bool psram() { return m_psram; }
+        void setPsram( bool p ) { m_psram = p; }
+
+        int serialMon() { return m_serialMon; }
+        void setSerialMon( int s );
+
+        void initialize() override;
+        void stamp() override;
+        void voltChanged() override;   // EN pin
+
+        // Used by the peripheral modules and QemuLink
+        Esp32Gpio* gpio() { return m_gpio; }
+        Esp32Pin* pad( int gpio ) { return (gpio >= 0 && gpio < kGpioCount) ? m_pads[gpio] : nullptr; }
+        uint32_t busRead( uint32_t addr, uint32_t size );
+        void busWrite( uint32_t addr, uint32_t size, uint32_t value );
+        int64_t readLease( uint32_t addr );
+        bool readHasSideEffects( uint32_t addr );
+        void qemuReset();          // QEMU reset the SoC (it tells us at the exact time)
+        void setIrqSource( int source, bool level );
+        void routingChanged();
+        uint32_t apbFreq() { return 80000000; }   // APB_CLK with the CPU on PLL (TRM §7)
+
+        void slotLoad();
+        void slotOpenTerm( int num );
+
+    protected:
+        Pin* addPin( QString id, QString type, QString label,
+                     int pos, int xpos, int ypos, int angle, int length=8, double space=0 ) override;
+
+        void contextMenu( QGraphicsSceneContextMenuEvent* event, QMenu* menu ) override;
+
+    private:
+        QString packageString();
+        Esp32Module* moduleAt( uint32_t addr );
+        void resetPeripherals();
+        bool startQemu( QString* error );
+        QString findQemu( QString* dataDir );
+        QString prepareFlash( QString* error );
+        QStringList monitorNames();
+
+        QString m_firmware;
+        QString m_qemuPath;
+        double  m_quantum;
+        bool    m_psram;
+        int     m_serialMon;
+        bool    m_enHigh;
+        QString m_lastFirmDir;
+
+        Esp32Pin* m_pads[kGpioCount];
+        IoPin*    m_enPin;
+
+        std::vector<Esp32Module*> m_modules;
+        std::vector<Esp32Stub*> m_stubs;
+        std::vector<int> m_irqSources;     // Interrupt-matrix sources, index = bridge IRQ line
+        Esp32Gpio* m_gpio;
+        Esp32Uart* m_uart[3];
+        Esp32UsbJtag* m_usbJtag;
+
+        QemuLink* m_link;
+        QTemporaryDir* m_tempDir;
+};

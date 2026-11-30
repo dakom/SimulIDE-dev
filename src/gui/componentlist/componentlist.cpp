@@ -75,6 +75,9 @@ void ComponentList::createList()
 
     LoadLibraryItems();
 
+    for( QString set : QDir(":/components").entryList( QDir::Dirs ) ) // Built in sets (ESP32, ...)
+        LoadCompSetAt( QDir(":/components/"+set ) );
+
     QString userDir = MainWindow::self()->userPath();
     if( !userDir.isEmpty() && QDir( userDir ).exists() )
     {

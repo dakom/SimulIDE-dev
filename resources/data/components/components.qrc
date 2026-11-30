@@ -1,0 +1,8 @@
+<!-- Component sets built into SimulIDE (loaded from ":/components/<set>"). -->
+<RCC>
+    <qresource prefix="/components">
+        <file>ESP32/esp32.xml</file>
+        <file>ESP32/esp32/NanoESP32/NanoESP32.sim1</file>
+        <file>ESP32/esp32/NanoESP32/NanoESP32_icon.png</file>
+    </qresource>
+</RCC>

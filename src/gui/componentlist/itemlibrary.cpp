@@ -39,6 +39,7 @@
 #include "elcapacitor.h"
 #include "ellipse.h"
 #include "esp01.h"
+#include "esp32s3.h"
 #include "fixedvolt.h"
 #include "flipflopd.h"
 #include "flipflopjk.h"
@@ -256,6 +257,8 @@ void ItemLibrary::loadItems()
     addItem( new LibraryItem("Z80"    , "Micro", "ic2.png", "Z80"  , nullptr) );
     addItem( new LibraryItem("STM32"  , "Micro", "ic2.png", "STM32", nullptr) );
     addItem( new LibraryItem("Espressif", "Micro", "ic2.png", "Espressif", nullptr) );
+    addItem( new LibraryItem("ESP32"  , "Micro", "ic2.png", "ESP32", nullptr) );
+    addItem( Esp32S3::libraryItem() );
     addItem( new LibraryItem("Shields", "Micro", "ic2.png", "Shields"  , nullptr) );
 
     addItem( new LibraryItem( QObject::tr("Sensors"), "Micro", "1to2.png","Sensors", nullptr ) );
