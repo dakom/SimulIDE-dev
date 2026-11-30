@@ -90,6 +90,11 @@ Circuit::Circuit( int width, int height, CircuitView* parent )
 
 Circuit::~Circuit()
 {
+    // Delete the components while this Circuit and the Simulator still exist: their destructors
+    // use both (Pin::~Pin -> remPin, eElement::~eElement -> Simulator). Left to
+    // ~QGraphicsScene, they'd run after both are gone and crash on exit.
+    if( m_simulator->isRunning() ) m_simulator->stopSim();
+    QGraphicsScene::clear();
     delete m_simulator;
 
     m_bckpTimer.stop();

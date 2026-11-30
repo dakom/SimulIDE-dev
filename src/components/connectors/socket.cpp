@@ -38,7 +38,7 @@ Socket::Socket( QString type, QString id )
 }
 Socket::~Socket()
 {
-    Simulator::self()->remFromSocketList( this );
+    if( Simulator::self() ) Simulator::self()->remFromSocketList( this );
 }
 
 void Socket::updateStep()

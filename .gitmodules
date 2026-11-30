@@ -1,0 +1,4 @@
+[submodule "tools/qemu/qemu"]
+	path = tools/qemu/qemu
+	url = https://github.com/dakom/qemu.git
+	branch = main

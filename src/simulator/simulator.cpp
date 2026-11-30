@@ -58,6 +58,7 @@ Simulator::~Simulator()
 {
     m_CircuitFuture.waitForFinished();
     delete m_matrix;
+    if( m_pSelf == this ) m_pSelf = nullptr;  // eElements deleted later must not use it
 }
 
 inline void Simulator::solveMatrix()
