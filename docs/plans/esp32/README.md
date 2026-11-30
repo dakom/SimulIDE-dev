@@ -1,36 +1,53 @@
-# ESP32 section + Arduino Nano ESP32 (S3): plausibility
+# ESP32 section + Arduino Nano ESP32 (S3)
 
-Status: plan complete; nothing implemented in SimulIDE yet. Written 2026-11-29. The QEMU go/no-go and `-icount` checks are done and passed.
+Status: **implemented** (2026-11-30). Plan written 2026-11-29; both phases are built.
 
-## Goal
+## What there is
 
-1. Add an **ESP32** category under the Micro components.
-2. Put one part in it: the **Arduino Nano ESP32** (ABX00083, u-blox NORA-W106 = ESP32-S3).
-3. Phase 1 is graphics and wiring only: the right board, the right pins, 3.3 V logic levels,
-   power pins that behave. Phase 2 (later) is loading firmware and emulating the chip.
+- **Micro → ESP32** in the component list, with two parts:
+  - **ESP32-S3**: the chip (`src/microsim/cores/esp32s3/`): GPIO0..48, EN, 3V3, GND, with the
+    datasheet's 3.3 V pad electrical values.
+  - **Arduino Nano ESP32** (`NanoESP32`): a board around that chip, with the real header
+    pinout, power LED, L LED on D13, RGB LED, 499 ohm on TX, 10k pull-up on RST, 3V3 and VBUS.
+    Built into SimulIDE (`resources/data/components/`, made by `tools/boards/`).
+- **Real firmware**: ESP-IDF firmware runs in Espressif's QEMU, started and stopped by SimulIDE
+  in the background, in lockstep with the circuit. GPIO (with interrupts), UART0/1/2,
+  USB-Serial/JTAG console, LEDC PWM, I2C master, SPI master and the ADC are modelled at register
+  level and drive the circuit. Details and limits: [phase2-qemu-integration.md](phase2-qemu-integration.md)
+  ("As built").
 
-## Verdict
+## Using it
 
-**Plausible, and phase 1 is small.** SimulIDE already has everything phase 1 needs:
+1. Build the firmware with ESP-IDF for `esp32s3` (16 MB flash for the Nano ESP32).
+2. Right-click the board → **Esp32S3-1** → **Load firmware** (on a bare chip: right-click →
+   **Load firmware**), and pick either the ESP-IDF build
+   folder's `flash_args` (SimulIDE merges the images itself) or a merged 2/4/8/16 MB `flash.bin`.
+   The **Firmware** property holds the path, relative to the circuit file.
+3. Run the circuit. The ROM reads the boot-mode strapping pins (GPIO0 = B1, GPIO46 = B0, ...)
+   from the circuit, like the real chip. **Open Serial Monitor** (same menu) → UART0 or
+   USB Serial/JTAG shows the console. If QEMU fails, SimulIDE stops and shows why.
+4. Properties: **Sync quantum** (default 100 µs; smaller = lower interrupt latency, slower),
+   **8 MB octal PSRAM**, and, under Advanced, **QEMU executable** (empty: the one inside SimulIDE).
 
-- Boards like the Arduino Nano are *data, not C++*: a `.sim1` subcircuit with a `Package`
-  (board image + pin layout) plus internal parts. See [how-boards-work.md](how-boards-work.md).
-- `IoPin` supports arbitrary output/input voltage levels (`setOutHighV`, `setInputHighV`, ...),
-  so 3.3 V logic is not a problem.
+The QEMU binary ships inside SimulIDE (`data/qemu/`, or `Contents/Resources/qemu` on macOS):
+build it with `tools/qemu/build-qemu.sh` (see [tools/qemu/README.md](../../../tools/qemu/README.md)),
+then rebuild SimulIDE, which copies it in. `SIMULIDE_QEMU=<path>` overrides it for development.
+CI builds it for every platform; putting those builds into SimulIDE release packages is not
+wired up yet (see "Before a binary release" in tools/qemu/README.md).
 
-**Approach: first principles.** Work from the official Espressif and Arduino documents
-(see [sources.md](sources.md)). Upstream's deleted QEMU-based ESP32 code (`12ec3d55`) is
-deliberately **not** used.
+Limits (no Wi-Fi/BT, no SPI DMA, ...) and how this differs from a real board:
+[phase2-qemu-integration.md](phase2-qemu-integration.md), "As built".
 
-Phase 2 (real firmware) uses **Espressif's QEMU fork as a separate process**, with a small
-generic bridge device that we add to it. SimulIDE models the pin-facing peripherals from the
-TRM and is the time master. Full design: [phase2-qemu-integration.md](phase2-qemu-integration.md).
-It's the hard part (weeks), and phase 1's chip component is the piece it plugs into.
+## Tests
+
+`tests/esp32/run_tests.py` runs every milestone circuit headless and checks the results
+(`SIMULIDE_ESP32_TRACE=1` logs pad changes and console lines; `=2` also every bridged register
+access). Firmware: `tests/esp32/build_firmware.sh <test>`. See [tests/esp32/README.md](../../../tests/esp32/README.md).
 
 ## Files
 
-- [sources.md](sources.md): the official documents everything should be checked against.
+- [sources.md](sources.md): the official documents everything is checked against.
 - [how-boards-work.md](how-boards-work.md): how existing MCUs and Arduino boards are defined and loaded.
-- [nano-esp32-hardware.md](nano-esp32-hardware.md): the board's pins, voltages, and GPIO mapping.
-- [phase1-plan.md](phase1-plan.md): the two ways to do phase 1, and the recommended one.
-- [phase2-qemu-integration.md](phase2-qemu-integration.md): phase 2 design (QEMU integration, time sync, protocol, milestones).
+- [nano-esp32-hardware.md](nano-esp32-hardware.md): the board's pins, voltages and GPIO mapping (verified).
+- [phase1-plan.md](phase1-plan.md): phase 1 (graphics and wiring); option B was built.
+- [phase2-qemu-integration.md](phase2-qemu-integration.md): phase 2 design, what changed while building it, milestone results.

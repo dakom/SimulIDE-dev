@@ -1,5 +1,13 @@
 # Phase 1: graphics and wiring, no emulation
 
+**Done (2026-11-30), option B.** The chip is `Esp32S3` (`src/microsim/cores/esp32s3/esp32s3.cpp`,
+`esp32pin.cpp`), registered under Micro → ESP32. The board is
+`resources/data/components/ESP32/esp32/NanoESP32/NanoESP32.sim1`, generated with its image by
+`tools/boards/draw_nano_esp32.py` and `make_nano_esp32.py`, and built into SimulIDE as a Qt
+resource (`resources/data/components/components.qrc`, loaded from `:/components/<set>` by
+`ComponentList::createList()`), so it needs no install step. Pins are named by GPIO number on
+the chip and Dx/Ax on the board, as recommended below.
+
 ## Option A: pure data board (no C++)
 
 Make a component pack like the Arduino one:

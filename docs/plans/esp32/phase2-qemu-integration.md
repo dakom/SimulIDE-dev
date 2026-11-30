@@ -1,8 +1,12 @@
 # Phase 2: running real firmware with QEMU
 
-Status: design only. Written 2026-11-29. Built from first principles: QEMU's documented
-device/timing model, the ESP32-S3 TRM, and SimulIDE's own simulator loop. Upstream's deleted
-QEMU code (`12ec3d55`) is deliberately not used.
+Status: **implemented** (2026-11-30). M1 to M9 pass their tests. M10: a build script and a CI
+workflow that builds QEMU for the 4 platforms (not yet run on GitHub); a SimulIDE build bundles
+the QEMU it finds in `build_XX/qemu` (or `SIMULIDE_QEMU_DIR`). Wiring the CI artifacts into
+SimulIDE's release packaging is still to do, as is the release checklist in tools/qemu/README.md. Written 2026-11-29 from first principles:
+QEMU's documented device/timing model, the ESP32-S3 TRM, and SimulIDE's own simulator loop.
+Upstream's deleted QEMU code (`12ec3d55`) is deliberately not used. Where the implementation
+differs from the design below, the next section says so and why.
 
 > **Verify** marks a fact recalled from memory that must be checked against the source
 > (Espressif QEMU repo/docs, ESP32-S3 TRM, Arduino board docs) before relying on it.
@@ -19,6 +23,53 @@ backend:
 - The user never sees a second application, window, dock icon or taskbar entry. If QEMU
   fails, the error appears in SimulIDE's own message box.
 - The "QEMU path" property exists only as an advanced override, for developers.
+
+---
+
+## As built (2026-11-30): changes from the design
+
+| Design said | Built | Why |
+|---|---|---|
+| Fork `dakom/qemu`, branch `simulide/esp-develop` | Fork [dakom/qemu](https://github.com/dakom/qemu), branch `main` only: Espressif's tag `esp-develop-9.2.2-20260417` + 3 commits. SimulIDE pins it as the shallow submodule `tools/qemu/qemu`; `tools/qemu/build-qemu.sh` builds it | One branch is all this needs. A submodule pins the exact QEMU commit, but only people building QEMU fetch it. |
+| Local socket (`QLocalSocket`, named pipe on Windows) | TCP on 127.0.0.1, an ephemeral port, plain OS sockets on SimulIDE's simulation thread | Same code on every OS, no Qt socket objects used across threads. |
+| QEMU sends windows/IRQs in HELLO (from command-line properties) | SimulIDE sends them in a CONFIG reply; QEMU is started with only `-machine esp32s3,simulide=127.0.0.1:<port>` | All ESP32 knowledge stays in SimulIDE; the QEMU device is generic. |
+| Protocol v1 | v3: adds **read leases** and a QEMU→SimulIDE **RESET notice** (see `simulide_bridge_proto.h`) | Without leases a polling loop (UART FIFO status, `gpio_get_level`) cost one round trip per read: the boot log alone took minutes. A lease lets QEMU reuse a value until the next simulation event (at most one quantum). The reset notice keeps SimulIDE's peripherals in step with `esp_restart`, panics and watchdog resets. |
+| Quantum default 10 µs | 100 µs (property "Sync quantum", 1 µs to 1 ms) | Each sync is a round trip of ~60 to 120 µs wall time: at 10 µs an idle sketch ran 5 to 10x slower than real time. At 100 µs the tests run 1 to 3x slower than real time (boot included; more on a loaded machine); interrupt latency is ≤ 100 µs. |
+| Bridge GPIO_STRAP | Yes, as planned: the ROM reads the circuit's GPIO0/3/45/46 at boot | Espressif's QEMU hard-codes strap value 0x4, which no real pin setting gives; the circuit gives 0x8 (SPI fast flash boot), like a real chip. |
+| CCOUNT at the CPU clock | Done by following the firmware's writes to SYSTEM_SYSCLK_CONF / CPU_PER_CONF (shadow copies; reads keep Espressif's fixed values, which ESP-IDF's QEMU support depends on) | 40 MHz until the firmware switches clocks, then 80/160/240 MHz, without a jump in CCOUNT. |
+| (not planned) | Fixed QEMU's ESP32-S3 interrupt matrix to OR the levels of the sources mapped to each CPU interrupt, re-evaluated on remap | ESP-IDF enables and disables interrupts by remapping sources; a source already high when remapped was lost (found with the SPI driver). |
+| UART0 native in QEMU, routed to the monitor | UART0/1/2 all modelled in SimulIDE; QEMU's native UARTs are shadowed | One path: the console shows in SimulIDE's serial monitor *and* drives D1/TX at the real baud rate. |
+
+Every bridged register block, from the TRM (ESP-IDF's `soc/esp32s3/register` headers as the
+machine-readable reference): GPIO + IO_MUX + GPIO matrix (pad routing), UART0/1/2,
+USB-Serial/JTAG (serial part), LEDC, I2C0/1 (master), GP-SPI2/3 (master, CPU buffer), SENS
+(SAR ADC one-shot, temperature sensor stub).
+
+Not simulated: Wi-Fi and Bluetooth (QEMU doesn't either), USB-OTG, SPI with DMA (SimulIDE shows
+an error once), I2C slave mode, UART hardware flow control, the ADC's digital/continuous
+controller, RMT, MCPWM, PCNT, I2S, LCD_CAM, touch, deep sleep, the RTC GPIO matrix. Their
+registers read 0 and ignore writes, so firmware waiting on them hangs there (a polled "done"
+bit), times out (an interrupt with a timeout), or gets no output on its pins. For RMT, MCPWM,
+I2S, PCNT, LCD_CAM, USB-OTG and the radio, SimulIDE says which peripheral the firmware tried to
+use, on its first access in each run (`esp32stub.cpp`; a message box, or the log with -nogui).
+
+Other differences from the real board:
+- Every reset is a full system reset: `esp_restart()`, panics and watchdogs also reset all
+  pads and re-read the straps (on the chip, a CPU reset keeps the GPIO state).
+- `SYSTEM_PERIP_RST_EN0/1` (peripheral resets) aren't bridged, so they don't reset SimulIDE's
+  register blocks.
+- Flash runs with `snapshot=on`: NVS/OTA writes are lost when the simulation restarts.
+- USB-Serial/JTAG is output only (no input from the serial monitor; SimulIDE's monitors don't
+  send yet).
+- While EN (RST) is low, the CPU may run but its register writes are dropped, so the pads stay
+  in reset; it boots from the rising edge.
+- The board is always powered: 3V3 and VBUS are ideal rails, VIN is not connected.
+- There is no "booting" indicator; the ROM and bootloader take ~50 to 250 ms of simulated time
+  (longer if they print a lot on UART0 at 115200 baud).
+
+Corrections to the sections below: the HELLO timeout (§8) is 15 s; unmodelled registers
+inside a bridged block read as stored or 0, without a log (§6); the strap value is read from
+the circuit through the bridge, not passed at launch (go/no-go section).
 
 ---
 
@@ -339,18 +390,21 @@ Firmware is built with **ESP-IDF**.
 
 ## 9. Milestones (each with a pass/fail test)
 
-| # | Milestone | Done when |
-|---|---|---|
-| M1 | Stock Espressif QEMU boots an ESP-IDF blink app for esp32s3 (16 MB flash), no SimulIDE | The boot log and app output appear over UART0 on stdio. **Done 2026-11-29:** `task qemu` in `SIMPLE-BLINK-ESP32`. |
-| M2 | Bridge device and protocol, with a SimulIDE stub that only logs | The log shows blink writing `GPIO_OUT_W1TS`/`W1TC` for GPIO48 at about 500 ms intervals of virtual time. |
-| M3 | GPIO + IO_MUX in SimulIDE | The D13 (GPIO48) LED blinks in a circuit, and `gpio_get_level` of a button works. |
-| M4 | Interrupts | A `gpio_isr_handler_add` handler on a button fires. Latency is ≤ the quantum. |
-| M5 | Serial | `printf` output shows in SimulIDE's serial monitor, over UART0 and over USB-Serial/JTAG. |
-| M6 | LEDC | LEDC PWM drives a scope with the right frequency and duty. |
-| M7 | I2C | The `i2c_master` driver talks to an existing SimulIDE I2C part (for example a PCF8574 LCD). |
-| M8 | SPI | The `spi_master` driver talks to an existing SimulIDE SPI part. |
-| M9 | ADC | `adc_oneshot_read` of a potentiometer matches within the datasheet tolerance. |
-| M10 | Packaging | CI builds QEMU for all 4 platforms, and a SimulIDE release finds it with no setup. |
+Results 2026-11-30: `tests/esp32/run_tests.py` (circuits `tests/esp32/*.sim1`, firmware
+`tests/esp32/firmware/`), and `tools/qemu/test/bridge_stub.py` for M2.
+
+| # | Milestone | Done when | Result |
+|---|---|---|---|
+| M1 | Stock Espressif QEMU boots an ESP-IDF blink app for esp32s3 (16 MB flash), no SimulIDE | The boot log and app output appear over UART0 on stdio. | **Done 2026-11-29:** `task qemu` in `SIMPLE-BLINK-ESP32`. |
+| M2 | Bridge device and protocol, with a SimulIDE stub that only logs | The log shows blink writing `GPIO_OUT_W1TS`/`W1TC` for GPIO48 at about 500 ms intervals of virtual time. | **Pass**: toggles 500.000 ms apart. |
+| M3 | GPIO + IO_MUX in SimulIDE | The D13 (GPIO48) LED blinks in a circuit, and `gpio_get_level` of a button works. | **Pass**: blink on the chip and on the board; 10 of 10 edges of a 10 Hz input polled. |
+| M4 | Interrupts | A `gpio_isr_handler_add` handler on a button fires. Latency is ≤ the quantum. | **Pass**: 200 of 200 edges of a 1 kHz clock; latency 101.2 µs = quantum + handler. |
+| M5 | Serial | `printf` output shows in SimulIDE's serial monitor, over UART0 and over USB-Serial/JTAG. | **Pass**: both consoles; UART1 driver loopback over the GPIO matrix, 55 bytes. |
+| M6 | LEDC | LEDC PWM drives a scope with the right frequency and duty. | **Pass**: 1.000000 ms / 0.250000 ms; hardware fade to 200/256 at 5 kHz. |
+| M7 | I2C | The `i2c_master` driver talks to an existing SimulIDE I2C part (for example a PCF8574 LCD). | **Pass**: PCF8574 probe, NACK of an absent address, write, read, repeated start. |
+| M8 | SPI | The `spi_master` driver talks to an existing SimulIDE SPI part. | **Pass**: full-duplex loopback (interrupt driven) and a shift register (polling). |
+| M9 | ADC | `adc_oneshot_read` of a potentiometer matches within the datasheet tolerance. | **Pass**: 1.65 V divider reads 1649 mV (±50 mV allowed); ADC2 0.6 V reads 600 mV. |
+| M10 | Packaging | CI builds QEMU for all 4 platforms, and a SimulIDE release finds it with no setup. | **Built, CI not yet run**: `tools/qemu/build-qemu.sh` (tested on macOS arm64: self-contained, dylibs bundled), `.github/workflows/qemu-esp32.yml`, and `SimulIDE.pri` copies it into the app. |
 
 Rough effort, for one experienced developer: M1–M3 take 2–3 weeks, the bulk of the risk.
 M4–M9 take about 1 week per peripheral. M10 takes about 1 week.
@@ -366,7 +420,9 @@ Items 1, 3 and 4 below were resolved by the go/no-go check at the top of this do
 3. ~~ROM redistribution.~~ The ROM is built into the fork.
 4. ~~Console and partitions.~~ Resolved. The console is UART0 or USB-Serial/JTAG (no USB-OTG),
    and partitions follow ESP-IDF's `flash_args`. See the go/no-go section.
-5. The TRM peripheral base addresses, interrupt source numbers, and the GPIO matrix signal table.
-6. Whether QEMU's native ESP32-S3 code depends on its own GPIO/IO_MUX model state (for example
-   flash pin setup). If so, that window must forward to the native model as well. The bridge
-   could support "shadow" windows that let QEMU's model handle writes too.
+5. ~~The TRM peripheral base addresses, interrupt source numbers, and the GPIO matrix signal table.~~
+   Resolved: checked against the TRM and ESP-IDF's register headers (`esp32gpio.cpp`,
+   `esp32uart.cpp`, ... cite the sections).
+6. ~~Whether QEMU's native ESP32-S3 code depends on its own GPIO/IO_MUX model state.~~ It
+   doesn't: QEMU's IO_MUX is an "unimplemented" device, and its GPIO model only holds the strap
+   value, which the bridge now serves from the circuit.
