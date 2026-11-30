@@ -47,7 +47,6 @@ enum {
 #define MUX_MCU_SEL(r)    (((r) >> 12) & 7)
 
 static constexpr int kSigGpioOut = 256;  // FUNCx_OUT_SEL: plain GPIO output
-static constexpr int kInConstHigh = 0x38;  // (0x3C: constant low)
 
 // Peripheral signal numbers (TRM Table 6-2, ESP-IDF soc/gpio_sig_map.h)
 enum {
@@ -165,13 +164,6 @@ int Esp32Gpio::inPad( int sig )
     for( int n=0; n<kPads; ++n )                 // IO_MUX direct
         if( m_pad[n] && ioMuxInSignal( n ) == sig ) return n;
     return -1;
-}
-
-bool Esp32Gpio::inConst( int sig )
-{
-    uint32_t cfg = m_inSel[sig & 0xFF];
-    bool level = IN_MATRIX( cfg ) && IN_SEL( cfg ) == kInConstHigh;
-    return IN_INV( cfg ) ? !level : level;
 }
 
 void Esp32Gpio::releasePads()

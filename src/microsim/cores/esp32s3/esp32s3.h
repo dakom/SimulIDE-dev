@@ -67,7 +67,6 @@ class Esp32S3 : public Chip
         void qemuReset();          // QEMU reset the SoC (it tells us at the exact time)
         void setIrqSource( int source, bool level );
         void routingChanged();
-        uint32_t apbFreq() { return 80000000; }   // APB_CLK with the CPU on PLL (TRM §7)
 
         void slotLoad();
         void slotOpenTerm( int num );

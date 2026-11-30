@@ -40,8 +40,7 @@ class Esp32Gpio : public Esp32Module, public eElement
         // Routing, for peripherals: pads whose output is peripheral signal `sig`
         // (GPIO matrix FUNCx_OUT_SEL, or an IO_MUX function), and the pad feeding input signal `sig`.
         QList<int> outPads( int sig );
-        int  inPad( int sig );                     // -1: constant (see inConst) or unrouted
-        bool inConst( int sig );                   // Level of a constant input (0x38 high / 0x3C low)
+        int  inPad( int sig );                     // -1: unrouted, or a constant (0x38/0x3C)
 
         // Re-route all pads after an IO_MUX or matrix change (called by the chip)
         void releasePads();

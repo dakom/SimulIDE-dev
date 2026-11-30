@@ -35,7 +35,6 @@ class Esp32Pin : public IoPin
         void setOpenDrain( bool od )      { m_openDrain = od; }
         void setOutLevel( bool level )    { m_outLevel = level; }
 
-        bool outputEnabled() { return m_outEn; }
         bool inputEnabled()  { return m_inputEn; }
 
         void setOutState( bool high ) override;   // Also traces (SIMULIDE_ESP32_TRACE)

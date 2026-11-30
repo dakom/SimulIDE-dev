@@ -36,7 +36,6 @@ class QemuLink : public eElement
         bool start( QString program, QStringList args, std::vector<Window> windows,
                     std::vector<int> irqSources, uint64_t quantumNs, QString* error );
         void stop();                     // GUI thread, at simulation stop
-        bool isRunning() { return m_fd >= 0; }
 
         void runEvent() override;
 
