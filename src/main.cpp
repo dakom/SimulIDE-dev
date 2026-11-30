@@ -11,6 +11,8 @@
 #include "mainwindow.h"
 #include "circuitwidget.h"
 #include "batchtest.h"
+#include "simulator.h"
+#include "circuit.h"
 
 void myMessageOutput( QtMsgType type, const QMessageLogContext &context, const QString &msg )
 {
@@ -35,6 +37,41 @@ void myMessageOutput( QtMsgType type, const QMessageLogContext &context, const Q
         fprintf(stderr, "Fatal: %s (%s:%u, %s)\n", localMsg.constData(), file, context.line, function);
         break;
     }
+}
+
+// -image <file.png>: with -run, a picture of the circuit when the run ends (4 pixels per unit)
+static void saveCircuitImage( QString file )
+{
+    Circuit* circ = Circuit::self();
+    QRectF area = circ->itemsBoundingRect().adjusted(-8,-8, 8, 8 );
+    QImage image( (area.size()*4).toSize(), QImage::Format_ARGB32 );
+    image.fill( QColor( 175, 175, 180 ) );
+    QPainter painter( &image );
+    painter.setRenderHint( QPainter::Antialiasing );
+    painter.setRenderHint( QPainter::SmoothPixmapTransform );
+    circ->render( &painter, QRectF(), area );
+    painter.end();
+    qDebug() << (image.save( file ) ? "Saved image" : "Can't save image") << file;
+}
+
+// -run <ms>: start the loaded circuit, and quit once <ms> of circuit time have been simulated.
+// Exit code 0 when it got there, 1 when the simulation stopped first (an error).
+static QString s_imageFile;
+static void runAndQuit( double ms )
+{
+    CircuitWidget::self()->powerCircOn();
+    QTimer* timer = new QTimer( qApp );
+    QObject::connect( timer, &QTimer::timeout, [timer, ms](){
+        Simulator* sim = Simulator::self();
+        bool done = sim->circTime() >= (uint64_t)(ms*1e9);
+        if( !done && sim->isRunning() ) return;
+        timer->stop();
+        qDebug() << (done ? "Run finished at" : "Simulation stopped at") << sim->circTime()/1e9 << "ms";
+        if( !s_imageFile.isEmpty() ) saveCircuitImage( s_imageFile );   // LEDs still lit
+        CircuitWidget::self()->powerCircOff();
+        QCoreApplication::exit( done ? 0 : 1 );
+    });
+    timer->start( 20 );
 }
 
 QString langFile( QString locale )
@@ -83,6 +120,7 @@ int main( int argc, char *argv[] )
     window.show();
 
     bool noGui = false;
+    double runMs = 0;
 
     for( int i=1; i<argc; ++i )
     {
@@ -92,6 +130,14 @@ int main( int argc, char *argv[] )
         {
             window.hideGui();
             noGui = true;
+        }
+        else if( arg == "-run" && i+1 < argc )
+        {
+            runMs = QString::fromStdString( argv[++i] ).toDouble();
+        }
+        else if( arg == "-image" && i+1 < argc )
+        {
+            s_imageFile = QString::fromStdString( argv[++i] );
         }
         else if( arg == "-test" )
         {
@@ -117,8 +163,9 @@ int main( int argc, char *argv[] )
             if( arg.endsWith(".sim2") || arg.endsWith(".sim1"))
             {
                 QTimer::singleShot( 500, CircuitWidget::self()
-                                  , [arg,noGui]()->void{ CircuitWidget::self()->loadCirc( arg );
-                                                   if( noGui ) MainWindow::self()->hideGui(); } );
+                                  , [arg,noGui,runMs]()->void{ CircuitWidget::self()->loadCirc( arg );
+                                                   if( noGui ) MainWindow::self()->hideGui();
+                                                   if( runMs > 0 ) runAndQuit( runMs ); } );
             }
             else{
                 QTimer::singleShot( 500, CircuitWidget::self()
