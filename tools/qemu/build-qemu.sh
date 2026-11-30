@@ -48,12 +48,12 @@ if [ ! -f build.ninja ]; then
         --python=python3 --prefix="$out" --bindir=bin --datadir=share/qemu --with-suffix="" \
         --with-pkgversion="simulide" ${extra[@]+"${extra[@]}"}
 fi
-ninja -j "$jobs" qemu-system-xtensa
+exe=qemu-system-xtensa
+case "$(uname -s)" in MINGW*|MSYS*) exe=$exe.exe ;; esac   # The ninja target has the suffix
+ninja -j "$jobs" "$exe"
 
 # 3. Install just the binary and the ESP32-S3 ROM
 mkdir -p "$out/bin" "$out/share/qemu"
-exe=qemu-system-xtensa
-[ -f "$exe.exe" ] && exe=$exe.exe
 cp "$exe" "$out/bin/"
 cp "$src/pc-bios/esp32s3_rev0_rom.bin" "$out/share/qemu/"
 cp "$src/COPYING" "$out/share/qemu/COPYING"
