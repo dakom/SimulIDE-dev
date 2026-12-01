@@ -116,6 +116,9 @@ Esp32S3::Esp32S3( QString type, QString id )
     m_psram     = true;
     m_serialMon = -1;
     m_enHigh    = true;
+    m_qemuRunning  = false;
+    m_qemuStarting = false;
+    m_booting      = false;
     m_enPin     = nullptr;
     m_link      = nullptr;
     m_tempDir   = nullptr;
@@ -268,11 +271,14 @@ void Esp32S3::initialize()
     if( m_link ) m_link->stop();                                 // Simulation stopped
     delete m_tempDir;
     m_tempDir = nullptr;
+    m_qemuRunning = false;
+    updateStatus();
 }
 
 void Esp32S3::stamp()   // After every element's initialize(), including the UART engines'
 {
     m_enHigh = true;
+    m_qemuRunning = false;
     m_warned.clear();                   // Warn again in this run
     if( m_enPin ) m_enPin->changeCallBack( this );
     resetPeripherals();
@@ -286,7 +292,37 @@ void Esp32S3::stamp()   // After every element's initialize(), including the UAR
         QMetaObject::invokeMethod( CircuitWidget::self(), [](){
             CircuitWidget::self()->powerCircOff();
         }, Qt::QueuedConnection );
+        return;
     }
+    m_qemuRunning  = true;
+    m_qemuStarting = true;
+    m_booting      = true;
+    updateStatus();
+}
+
+void Esp32S3::qemuStarted()     // Simulation thread
+{
+    m_qemuStarting = false;
+    updateStatus();
+}
+
+// What the status label shows for this chip while it isn't simply running. Any thread: the
+// label is updated in the GUI thread.
+void Esp32S3::updateStatus()
+{
+    QString status;
+    if( m_qemuRunning ){
+        if     ( m_qemuStarting ) status = tr("Starting QEMU");
+        else if( !m_enHigh      ) status = tr("In reset");
+        else if( m_booting      ) status = tr("Booting");
+    }
+    if( status == m_status ) return;
+    m_status = status;
+
+    const void* who = this;
+    QMetaObject::invokeMethod( CircuitWidget::self(), [who, status](){
+        CircuitWidget::self()->setStartupStep( who, status );
+    }, Qt::QueuedConnection );
 }
 
 void Esp32S3::voltChanged()     // EN (CHIP_PU): low holds the chip in reset, rising edge restarts it
@@ -294,6 +330,8 @@ void Esp32S3::voltChanged()     // EN (CHIP_PU): low holds the chip in reset, ri
     bool high = m_enPin->getInpState();
     if( high == m_enHigh ) return;
     m_enHigh = high;
+    m_booting = true;                   // It reboots (the CPU may have reached the app while EN was low)
+    updateStatus();
     resetPeripherals();                 // Pads back to their reset state at once
     // QEMU resets at its next sync point, on both edges. While EN is low the CPU may run, but
     // busWrite ignores it, so the pads stay in their reset state; the second reset makes it boot
@@ -369,6 +407,8 @@ bool Esp32S3::readHasSideEffects( uint32_t addr )
 void Esp32S3::qemuReset()   // The SoC reset (EN, esp_restart, panic, watchdog): so do we
 {
     resetPeripherals();
+    m_booting = true;
+    updateStatus();
 }
 // Note: while EN is low, register writes are ignored (busWrite), see voltChanged()
 

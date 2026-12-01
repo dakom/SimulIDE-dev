@@ -6,6 +6,7 @@
 #pragma once
 
 #include <vector>
+#include <atomic>
 #include <cstdint>
 #include <QString>
 #include <QStringList>
@@ -31,8 +32,9 @@ class QemuLink : public eElement
         QemuLink( Esp32S3* chip, QString id );
         ~QemuLink();
 
-        // GUI thread, at simulation start. Starts QEMU and does the handshake.
-        // Returns false and fills `error` on failure.
+        // GUI thread, at simulation start. Starts QEMU and returns; the handshake runs in the
+        // simulation (QEMU takes from tens of ms to seconds to build the machine, and the GUI
+        // shows "Starting QEMU" meanwhile). Returns false and fills `error` on failure.
         bool start( QString program, QStringList args, std::vector<Window> windows,
                     std::vector<int> irqSources, uint64_t quantumNs, QString* error );
         void stop();                     // GUI thread, at simulation stop
@@ -51,6 +53,7 @@ class QemuLink : public eElement
             uint8_t  data[1024];
         };
 
+        int  handshake();
         int  recvMsg( Msg* msg, int timeoutMs, bool interruptible );
         void queue( uint16_t type, const uint8_t* payload, uint16_t len );
         bool flush();
@@ -67,6 +70,13 @@ class QemuLink : public eElement
 
         uint64_t m_quantumNs;
         uint64_t m_basePs;
+
+        // Until the handshake is done (simulation thread)
+        bool m_connected;
+        std::atomic<bool> m_exited;     // QEMU exited (set from the GUI thread)
+        std::vector<Window> m_windows;  // For CONFIG
+        std::vector<int> m_irqSources;
+        QElapsedTimer m_startTimer;
 
         Msg  m_pending;
         bool m_hasPending;

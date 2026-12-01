@@ -65,6 +65,9 @@ class Esp32S3 : public Chip
         int64_t readLease( uint32_t addr );
         bool readHasSideEffects( uint32_t addr );
         void qemuReset();          // QEMU reset the SoC (it tells us at the exact time)
+        void qemuStarted();        // QEMU is about to run the first instruction
+        void qemuPc( uint32_t pc ) // CPU 0's PC, every quantum
+        { if( m_booting && pc >= kFlashCodeStart && pc < kFlashCodeEnd ){ m_booting = false; updateStatus(); } }
         void setIrqSource( int source, bool level );
         void routingChanged();
 
@@ -90,6 +93,12 @@ class Esp32S3 : public Chip
         QString findQemu( QString* dataDir );
         QString prepareFlash( QString* error );
         QStringList monitorNames();
+        void updateStatus();
+
+        // Code mapped from flash (the cache's instruction bus). Only an app runs there: the boot
+        // ROM and the second-stage bootloader run from ROM and internal RAM.
+        static constexpr uint32_t kFlashCodeStart = 0x42000000;
+        static constexpr uint32_t kFlashCodeEnd   = 0x44000000;
 
         QString m_firmware;
         QString m_qemuPath;
@@ -98,6 +107,12 @@ class Esp32S3 : public Chip
         int     m_serialMon;
         bool    m_enHigh;
         QString m_lastFirmDir;
+
+        // The start-up step shown in place of "Running" (CircuitWidget::setStartupStep())
+        bool    m_qemuRunning;     // This run has a QEMU
+        bool    m_qemuStarting;    // Until the handshake
+        bool    m_booting;         // From each SoC reset until the CPU runs the app
+        QString m_status;          // Last step sent
 
         Esp32Pin* m_pads[kGpioCount];
         IoPin*    m_enPin;

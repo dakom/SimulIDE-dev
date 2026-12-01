@@ -63,6 +63,8 @@ QemuLink::QemuLink( Esp32S3* chip, QString id )
     m_fd       = -1;
     m_quantumNs = 10000;
     m_basePs = 0;
+    m_connected = false;
+    m_exited = false;
     m_hasPending = false;
     m_failed = false;
     m_resetPending = false;
@@ -95,6 +97,9 @@ bool QemuLink::start( QString program, QStringList args, std::vector<Window> win
     for( uint64_t& s : m_statMsgs ) s = 0;
     m_statWaitNs = m_statEvents = 0;
     m_quantumNs = quantumNs;
+    m_connected = false;
+    m_windows = windows;
+    m_irqSources = irqSources;
     m_irqLevel.assign( irqSources.size(), false );
     m_irqSent.assign( irqSources.size(), 0 );
 
@@ -123,6 +128,9 @@ bool QemuLink::start( QString program, QStringList args, std::vector<Window> win
     m_process = new QProcess();
     m_process->setProcessChannelMode( QProcess::SeparateChannels );
     m_process->setStandardOutputFile( QProcess::nullDevice() );
+    m_exited = false;
+    QObject::connect( m_process, QOverload<int, QProcess::ExitStatus>::of( &QProcess::finished ),
+                      [this](){ m_exited = true; } );
 #ifdef Q_OS_WIN
     m_process->setCreateProcessArgumentsModifier( []( QProcess::CreateProcessArguments* a ){
         a->flags |= 0x08000000; } ); // CREATE_NO_WINDOW
@@ -135,68 +143,69 @@ bool QemuLink::start( QString program, QStringList args, std::vector<Window> win
         return false;
     }
 
-    // 3. Accept its connection, polling so a QEMU that exits early is reported at once.
-    QElapsedTimer timer;
-    timer.start();
-    while( m_fd < 0 )
+    // 3. QEMU now builds the machine and connects: handshake() at our first event.
+    m_startTimer.start();
+    m_basePs = Simulator::self()->circTime();
+    Simulator::self()->addEventAt( m_basePs, this );
+    return true;
+}
+
+// Simulation thread, at the first event: accept QEMU's connection, then HELLO and our CONFIG
+// (register windows and interrupt sources). 1: done, 0: failed (see fail()), -1: the simulator
+// is pausing or stopping, try again at the next event.
+int QemuLink::handshake()
+{
+    while( m_fd < 0 )         // Polling, so a QEMU that exits early is reported at once
     {
-        int r = sbPoll( m_listenFd, 50 );
+        int r = sbPoll( m_listenFd, 20 );
         if( r > 0 ){
             m_fd = (int)accept( m_listenFd, nullptr, nullptr );
+            if( m_fd < 0 ){ fail("Can't accept QEMU's connection."); return 0; }
+            SB_CLOSE( m_listenFd );
+            m_listenFd = -1;
+            sbPrepare( m_fd );
+            int one = 1;
+            setsockopt( m_fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof(one) );
             break;
         }
-        m_process->waitForFinished( 0 );   // Lets QProcess notice an early exit
-        if( m_process->state() == QProcess::NotRunning || timer.elapsed() > kStartTimeoutMs )
-        {
-            m_process->waitForFinished( 100 );
-            *error = "QEMU didn't start:\n"+QString::fromLocal8Bit( m_process->readAllStandardError() );
-            stop();
-            return false;
-        }
+        if( m_exited ){ fail("QEMU didn't start."); return 0; }
+        if( m_startTimer.elapsed() > kStartTimeoutMs ){ fail("QEMU didn't connect to SimulIDE."); return 0; }
+        if( Simulator::self()->simState() < SIM_RUNNING ) return -1;
     }
-    SB_CLOSE( m_listenFd );
-    m_listenFd = -1;
-    sbPrepare( m_fd );
-    int one = 1;
-    setsockopt( m_fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof(one) );
-
-    // 4. Handshake: HELLO, then our CONFIG (register windows and interrupt sources).
     Msg msg;
-    if( recvMsg( &msg, kStartTimeoutMs, false ) <= 0 || msg.type != SB_HELLO || msg.len != SB_HELLO_SIZE )
-    {
-        *error = "QEMU didn't greet SimulIDE:\n"+QString::fromLocal8Bit( m_process->readAllStandardError() );
-        stop();
-        return false;
+    int r = recvMsg( &msg, kStartTimeoutMs, true );
+    if( r < 0 ) return -1;
+    if( r == 0 || msg.type != SB_HELLO || msg.len != SB_HELLO_SIZE ){
+        fail("QEMU didn't greet SimulIDE.");
+        return 0;
     }
     uint32_t version = sb_get_u32( msg.data );
     if( version != SIMULIDE_BRIDGE_PROTO_VERSION )
     {
-        *error = QString("QEMU speaks bridge protocol %1, SimulIDE needs %2.\n"
-                         "Use the QEMU that ships with this SimulIDE.")
-                 .arg( version ).arg( SIMULIDE_BRIDGE_PROTO_VERSION );
-        stop();
-        return false;
+        fail( QString("QEMU speaks bridge protocol %1, SimulIDE needs %2.\n"
+                      "Use the QEMU that ships with this SimulIDE.")
+              .arg( version ).arg( SIMULIDE_BRIDGE_PROTO_VERSION ) );
+        return 0;
     }
-    std::vector<uint8_t> cfg( 12 + 8*windows.size() + 4*irqSources.size() );
-    sb_put_u32( &cfg[0], (uint32_t)quantumNs );
-    sb_put_u32( &cfg[4], (uint32_t)windows.size() );
-    sb_put_u32( &cfg[8], (uint32_t)irqSources.size() );
+    std::vector<uint8_t> cfg( 12 + 8*m_windows.size() + 4*m_irqSources.size() );
+    sb_put_u32( &cfg[0], (uint32_t)m_quantumNs );
+    sb_put_u32( &cfg[4], (uint32_t)m_windows.size() );
+    sb_put_u32( &cfg[8], (uint32_t)m_irqSources.size() );
     uint8_t* p = &cfg[12];
-    for( Window& w : windows  ){ sb_put_u32( p, w.base ); sb_put_u32( p+4, w.size ); p += 8; }
-    for( int src : irqSources ){ sb_put_u32( p, (uint32_t)src ); p += 4; }
+    for( Window& w : m_windows  ){ sb_put_u32( p, w.base ); sb_put_u32( p+4, w.size ); p += 8; }
+    for( int src : m_irqSources ){ sb_put_u32( p, (uint32_t)src ); p += 4; }
     queue( SB_CONFIG, cfg.data(), (uint16_t)cfg.size() );
-    if( !flush() ){
-        *error = "Lost the connection to QEMU.";
-        stop();
-        return false;
-    }
+    if( !flush() ){ fail("Lost the connection to QEMU."); return 0; }
+
     for( uint64_t& s : m_statMsgs ) s = 0;
     m_statWaitNs = m_statEvents = 0;
     m_statTimer.start();
-    // QEMU now builds the rest of the machine and sends AT(0) before running any instruction.
+    // QEMU builds the rest of the machine and sends AT(0) before running any instruction: its
+    // time 0 is now.
     m_basePs = Simulator::self()->circTime();
-    Simulator::self()->addEventAt( m_basePs, this );
-    return true;
+    m_connected = true;
+    m_chip->qemuStarted();
+    return 1;
 }
 
 void QemuLink::stop()
@@ -207,6 +216,7 @@ void QemuLink::stop()
                                       "AT %4, READ %5, WRITE %6")
            .arg( m_statTimer.elapsed() ).arg( m_statWaitNs/1000000 ).arg( m_statEvents )
            .arg( m_statMsgs[SB_AT] ).arg( m_statMsgs[SB_READ] ).arg( m_statMsgs[SB_WRITE] );
+    bool connected = m_fd >= 0 || m_connected;   // Else QEMU isn't waiting for anything from us
     if( m_fd >= 0 )
     {
         queue( SB_SHUTDOWN, nullptr, 0 );
@@ -217,7 +227,7 @@ void QemuLink::stop()
     if( m_process )
     {
         if( m_process->state() != QProcess::NotRunning
-         && !m_process->waitForFinished( 1000 ) )
+         && (!connected || !m_process->waitForFinished( 1000 )) )
         {
             m_process->kill();
             m_process->waitForFinished( 1000 );
@@ -234,6 +244,7 @@ void QemuLink::stop()
         m_failMessage.clear();
     }
     m_hasPending = false;
+    m_connected = false;
 }
 
 void QemuLink::closeSockets()
@@ -247,7 +258,14 @@ void QemuLink::closeSockets()
 
 void QemuLink::runEvent()
 {
-    if( m_failed || m_fd < 0 ) return;
+    if( m_failed ) return;
+    if( !m_connected )
+    {
+        int r = handshake();
+        if( r < 0 ){ Simulator::self()->addEventAt( Simulator::self()->circTime()+1, this ); return; }
+        if( r == 0 ) return;
+    }
+    if( m_fd < 0 ) return;
 
     if( m_hasPending ){       // Its time has come
         m_hasPending = false;
@@ -279,6 +297,7 @@ void QemuLink::runEvent()
         if( m_pending.len >= 8 ) t = toPs( sb_get_u64( m_pending.data ) );
 
         if( m_pending.type == SB_RESET && m_pending.len < 8 ){ fail("Bad RESET from QEMU."); return; }
+        if( m_pending.type == SB_AT && m_pending.len < SB_AT_SIZE ){ fail("Bad AT from QEMU."); return; }
         if( m_pending.type == SB_LOG ){
             qDebug() << "QEMU:" << QByteArray( (const char*)m_pending.data, m_pending.len );
             continue;
@@ -302,6 +321,7 @@ void QemuLink::apply( Msg* msg )
         case SB_AT:
         {
             uint64_t t = sb_get_u64( msg->data );
+            m_chip->qemuPc( sb_get_u32( msg->data+8 ) );
             queueIrqs();
             sb_put_u64( p, t + m_quantumNs );
             queue( SB_RUN_UNTIL, p, SB_RUN_UNTIL_SIZE );

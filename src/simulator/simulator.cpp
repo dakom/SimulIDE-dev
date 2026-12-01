@@ -120,7 +120,7 @@ void Simulator::timerEvent( QTimerEvent* e )  //update at m_timerTick_ms rate (5
         }
     }
     else if( m_warning < 0 )
-    { if( ++m_warning == 0 ) CircuitWidget::self()->setMsg( " "+tr("Running")+" ", 0 ); }
+    { if( ++m_warning == 0 ) CircuitWidget::self()->setRunning(); }
 
     if( !m_CircuitFuture.isFinished() ) // Stop remaining parallel thread
     {

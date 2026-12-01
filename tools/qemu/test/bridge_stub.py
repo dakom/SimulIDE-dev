@@ -61,7 +61,7 @@ def main():
 
     typ, ln = struct.unpack("<HH", recv_exact(conn, 4))
     version, = struct.unpack("<I", recv_exact(conn, ln))
-    assert typ == HELLO and version == 3, (typ, version)
+    assert typ == HELLO and version == 4, (typ, version)
     quantum = args.quantum_us * 1000
     send(conn, CONFIG, struct.pack("<III", quantum, 1, 0) + struct.pack("<II", GPIO_BASE, 0x1000))
 
@@ -76,7 +76,7 @@ def main():
             typ, ln = struct.unpack("<HH", recv_exact(conn, 4))
             p = recv_exact(conn, ln)
             if typ == AT:
-                t, = struct.unpack("<Q", p)
+                t, pc = struct.unpack("<QI", p)
                 counts["AT"] += 1
                 if t >= end:
                     break

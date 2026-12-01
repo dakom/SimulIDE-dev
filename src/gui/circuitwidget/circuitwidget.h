@@ -37,6 +37,12 @@ class CircuitWidget : public QWidget
         void setError( QString error );
         void setMsg(QString msg , int type);
 
+        // "Running", or the step a component is in while it starts up (QEMU starting, firmware
+        // booting). GUI thread; an empty step means that component is done. Steps posted by a
+        // run that has already stopped are ignored.
+        void setRunning();
+        void setStartupStep( const void* who, QString step );
+
         void powerCircOn();
         void powerCircOff();
         void powerCircDebug();
@@ -81,6 +87,9 @@ class CircuitWidget : public QWidget
 
         bool m_paused;
         bool m_hideGui;
+        bool m_showingRun;   // The label shows setRunning()'s message
+
+        QList<QPair<const void*, QString>> m_startupSteps;   // Shown in the order they came
 
         QVBoxLayout  m_verticalLayout;
         CircuitView  m_circView;

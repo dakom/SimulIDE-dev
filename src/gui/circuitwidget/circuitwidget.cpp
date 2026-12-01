@@ -38,6 +38,7 @@ CircuitWidget::CircuitWidget( QWidget *parent  )
     m_pSelf = this;
 
     m_hideGui = false;
+    m_showingRun = false;
 
     m_appPropW = nullptr;
     m_about = nullptr;
@@ -399,7 +400,7 @@ void CircuitWidget::powerCircOn()
     pauseSimAct->setIcon( QIcon(":/pausesim.png") );
     pauseSimAct->setEnabled( true );
     MainWindow::self()->setState("▶");
-    setMsg( " "+tr("Running")+" ", 0 );
+    setRunning();
 
     Simulator::self()->startSim();
 }
@@ -415,6 +416,7 @@ void CircuitWidget::powerCircOff()
     pauseSimAct->setEnabled( false );
     pauseSimAct->setText(tr("Pause Simulation"));
     MainWindow::self()->setState("■");
+    m_startupSteps.clear();
     setMsg( " "+tr("Stopped")+" ", 1 );
 
     m_infoWidget->setRate( 0, 0 );
@@ -474,7 +476,7 @@ void CircuitWidget::pauseCirc()
     else if( Simulator::self()->isPaused() )
     {
         Simulator::self()->resumeSim();
-        setMsg( " "+tr("Running")+" ", 0 );
+        setRunning();
         MainWindow::self()->setState("▶");
         pauseSimAct->setText(tr("Pause Simulation"));
         pauseSimAct->setIcon( QIcon(":/pausesim.png") );
@@ -514,13 +516,37 @@ void CircuitWidget::setError( QString error )
     m_infoWidget->setRate( -1 );
 }
 
+void CircuitWidget::setRunning()
+{
+    if( m_startupSteps.isEmpty() ) setMsg( " "+tr("Running")+" ", 0 );
+    else                           setMsg( " "+m_startupSteps.first().second+"... ", 5 );
+    m_showingRun = true;
+}
+
+void CircuitWidget::setStartupStep( const void* who, QString step )
+{
+    int i = 0;
+    while( i < m_startupSteps.size() && m_startupSteps.at(i).first != who ) ++i;
+
+    if( step.isEmpty() ){
+        if( i < m_startupSteps.size() ) m_startupSteps.removeAt( i );
+    }
+    else if( Simulator::self()->simState() == SIM_STOPPED ) return;
+    else if( i < m_startupSteps.size() ) m_startupSteps[i].second = step;
+    else                                 m_startupSteps.append( { who, step } );
+
+    if( m_showingRun ) setRunning();
+}
+
 void CircuitWidget::setMsg( QString msg, int type )
 {
+    m_showingRun = false;
     if     ( type == 0 ) m_msgLabel->setStyleSheet("QLabel { background-color: lightgreen; color: black;  font-weight: bold;}");
     else if( type == 1 ) m_msgLabel->setStyleSheet("QLabel { background-color: orange;     color: white;  font-weight: bold;}");
     else if( type == 2 ) m_msgLabel->setStyleSheet("QLabel { background-color: red;        color: yellow; font-weight: bold;}");
     else if( type == 3 ) m_msgLabel->setStyleSheet("QLabel { background-color: blue;       color: white;  font-weight: bold;}");
     else if( type == 4 ) m_msgLabel->setStyleSheet("QLabel { background-color: lightblue;  color: black;  font-weight: bold;}");
+    else if( type == 5 ) m_msgLabel->setStyleSheet("QLabel { background-color: gold;       color: black;  font-weight: bold;}");
     m_msgLabel->setText( "   "+msg+"   " );
 }
 
