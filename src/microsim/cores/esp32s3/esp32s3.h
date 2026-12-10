@@ -18,6 +18,7 @@ class Esp32Module;
 class Esp32Gpio;
 class Esp32Uart;
 class Esp32UsbJtag;
+class Esp32Pcnt;
 class QemuLink;
 
 // Espressif ESP32-S3 (as in the u-blox NORA-W106 on the Arduino Nano ESP32).
@@ -70,6 +71,9 @@ class Esp32S3 : public Chip
         { if( m_booting && pc >= kFlashCodeStart && pc < kFlashCodeEnd ){ m_booting = false; updateStatus(); } }
         void setIrqSource( int source, bool level );
         void routingChanged();
+        uint64_t syncStepNs();     // 0, or the shortest Esp32Module::syncStepNs() now
+        uint64_t qemuGrantedPs();  // How far QEMU may already have run (0: no QEMU)
+        void padsChanged();        // A pad's voltage changed (Esp32Gpio): input peripherals look
 
         // esp32Warning(), once per run for each key (a peripheral's name): firmware touching an
         // unsimulated block does so thousands of times
@@ -123,6 +127,7 @@ class Esp32S3 : public Chip
         Esp32Gpio* m_gpio;
         Esp32Uart* m_uart[3];
         Esp32UsbJtag* m_usbJtag;
+        Esp32Pcnt* m_pcnt;
 
         QemuLink* m_link;
         QTemporaryDir* m_tempDir;

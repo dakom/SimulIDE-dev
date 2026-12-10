@@ -5,13 +5,16 @@
 
 #include <QPainter>
 #include <QGraphicsProxyWidget>
+#include <QDebug>
 
 #include "push.h"
 #include "itemlibrary.h"
 #include "circuitwidget.h"
 #include "circuit.h"
 #include "simulator.h"
+#include "contactbounce.h"
 #include "pin.h"
+#include "inputscript.h"
 
 #include "stringprop.h"
 #include "boolprop.h"
@@ -40,6 +43,8 @@ Push::Push( QString type, QString id )
 
     SetupSwitches( 1, 1 );
 
+    m_script = new InputScript( id+"-script", [this]( QString a ){ scriptAction( a ); } );
+
     addPropGroup( { tr("Main"), {
         new BoolProp<Push>("Norm_Close", tr("Normally Closed"), ""
                           , this, &Push::nClose, &Push::setNClose ),
@@ -53,14 +58,37 @@ Push::Push( QString type, QString id )
         new StrProp <Push>("Key", tr("Key"), ""
                           , this, &Push::key, &Push::setKey ),
     }, 0} );
+    addPropGroup( { tr("Bounce"), bounceProps(), 0 } );
+    addPropGroup( { tr("Test"), {
+        new StrProp <Push>("Script", tr("Script (e.g. 10ms press; 60ms release)"), ""
+                          , this, &Push::script, &Push::setScript ),
+    }, 0} );
 }
-Push::~Push(){}
+Push::~Push(){ delete m_script; }
 
 void Push::stamp()
 {
     if( m_ButHidden ) return;
 
-    setSwitch( m_nClose );
+    m_closed = m_nClose;
+    m_changed = true;
+    m_bounce->reset( m_nClose );     // Initial state: no bounce
+}
+
+QString Push::script() { return m_script->script(); }
+void Push::setScript( QString s ) { m_script->setScript( s ); }
+
+void Push::scriptAction( QString action )   // Runs in the simulation: no widgets here
+{
+    bool pressed;
+    if     ( action == "press"   ) pressed = true;
+    else if( action == "release" ) pressed = false;
+    else{
+        qDebug() << "Error: script of" << m_id << ": unknown action" << action << "(press, release)";
+        return;
+    }
+    if( m_nClose ) pressed = !pressed;
+    setSwitch( pressed );
 }
 
 void Push::SetupSwitches( int poles, int throws )

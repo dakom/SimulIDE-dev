@@ -12,6 +12,11 @@
 #include "label.h"
 #include "custombutton.h"
 
+#include "doubleprop.h"
+#include "intprop.h"
+
+#define tr(str) simulideTr("SwitchBase",str)
+
 SwitchBase::SwitchBase( QString type, QString id )
           : MechContact( type, id )
 {
@@ -35,6 +40,16 @@ SwitchBase::SwitchBase( QString type, QString id )
 }
 SwitchBase::~SwitchBase(){
     QObject::disconnect( m_keyEventConn );
+}
+
+QList<ComProperty*> SwitchBase::bounceProps()
+{
+    return {
+        new DoubProp<SwitchBase>("BounceTime", tr("Bounce time (0: none)"), "s"
+                                , this, &SwitchBase::bounceTime, &SwitchBase::setBounceTime ),
+        new IntProp <SwitchBase>("Bounces", tr("Bounces"), ""
+                                , this, &SwitchBase::bounces, &SwitchBase::setBounces, 0, "uint" ),
+    };
 }
 
 void SwitchBase::updateStep()

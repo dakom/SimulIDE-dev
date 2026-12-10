@@ -78,6 +78,7 @@ void Esp32Gpio::reset()
     m_strapLatched = false;
 
     for( int y=0; y<256; ++y ) m_inSel[y] = 0;
+    m_overWarned = 0;
     for( int n=0; n<kPads; ++n )
     {
         m_pinReg[n] = 0;
@@ -166,6 +167,20 @@ int Esp32Gpio::inPad( int sig )
     return -1;
 }
 
+int Esp32Gpio::inSource( int sig )
+{
+    if( sig < 0 || sig > 255 ) return -1;
+    uint32_t cfg = m_inSel[sig];
+    if( IN_MATRIX( cfg ) && (IN_SEL( cfg ) == 0x38 || IN_SEL( cfg ) == 0x3C) ) return IN_SEL( cfg );
+    return inPad( sig );
+}
+
+bool Esp32Gpio::inInverted( int sig )
+{
+    if( sig < 0 || sig > 255 ) return false;
+    return IN_MATRIX( m_inSel[sig] ) && IN_INV( m_inSel[sig] );
+}
+
 void Esp32Gpio::releasePads()
 {
     for( int n=0; n<kPads; ++n ) if( m_pad[n] ) m_pad[n]->setPeriphOwned( false );
@@ -235,6 +250,22 @@ void Esp32Gpio::voltChanged()
     uint64_t in = 0;
     for( int n=0; n<kPads; ++n )
         if( m_pad[n] && m_pad[n]->readInput() ) in |= 1ull << n;   // Needs FUN_IE
+
+    // Datasheet "Absolute Maximum Ratings": a pad takes -0.3 V to VDD + 0.3 V. Once per pin and run.
+    for( int n=0; n<kPads; ++n )
+    {
+        if( !m_pad[n] || (m_overWarned & (1ull << n)) ) continue;
+        double v = m_pad[n]->getVoltage();
+        if( v > Esp32Pin::kVdd + 0.3 || v < -0.3 ){
+            m_overWarned |= 1ull << n;          // Format the message once, not at every pad edge
+            m_chip->warning( "overvoltage "+QString::number( n ),
+                QString("GPIO%1 is at %2 V, outside its absolute maximum ratings (-0.3 V to 3.6 V). "
+                        "A real ESP32-S3 can be damaged. Is a 5 V signal connected to it?")
+                    .arg( n ).arg( v, 0, 'f', 2 ) );
+        }
+    }
+
+    m_chip->padsChanged();
 
     uint64_t rose = in & ~m_lastIn;
     uint64_t fell = ~in & m_lastIn;

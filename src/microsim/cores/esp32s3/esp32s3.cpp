@@ -16,6 +16,8 @@
 #include "esp32uart.h"
 #include "esp32usbjtag.h"
 #include "esp32ledc.h"
+#include "esp32rmt.h"
+#include "esp32pcnt.h"
 #include "esp32i2c.h"
 #include "esp32spi.h"
 #include "esp32sens.h"
@@ -125,6 +127,7 @@ Esp32S3::Esp32S3( QString type, QString id )
     m_isMainComp = true;    // On a board, its menu and properties show on the board
 
     for( int i=0; i<kGpioCount; ++i ) m_pads[i] = nullptr;
+    m_pcnt = nullptr;
 
     m_packageList["ESP32-S3"] = packageString();
     setPackage("ESP32-S3");
@@ -140,6 +143,9 @@ Esp32S3::Esp32S3( QString type, QString id )
     m_usbJtag = new Esp32UsbJtag( this, id );
     m_modules.push_back( m_usbJtag );
     m_modules.push_back( new Esp32Ledc( this, id ) );
+    m_modules.push_back( new Esp32Rmt( this, id ) );
+    m_pcnt = new Esp32Pcnt( this, id );
+    m_modules.push_back( m_pcnt );
     for( int i=0; i<2; ++i ) m_modules.push_back( new Esp32I2c( this, id, i ) );
     for( int i=2; i<4; ++i ) m_modules.push_back( new Esp32Spi( this, id, i ) );
     m_modules.push_back( new Esp32Sens( this, id ) );
@@ -154,12 +160,10 @@ Esp32S3::Esp32S3( QString type, QString id )
     // every app (rtc_sleep_pu(): BBPD_CTRL, NRXPD_CTRL, FE_GEN_CTRL, FE2_TX_INTERP_CTRL) and
     // light sleep again. Without them every boot "used the radio".
     struct { const char* name; const char* what; uint32_t base, size; QList<uint32_t> quiet; } stubs[] = {
-        { "RMT",     "remote control, IR and WS2812 pulse peripheral", 0x60016000, 0x1000 },
         { "MCPWM0",  "motor control PWM",                0x6001E000, 0x1000 },
         { "MCPWM1",  "motor control PWM",                0x6002C000, 0x1000 },
         { "I2S0",    "audio interface",                  0x6000F000, 0x1000 },
         { "I2S1",    "audio interface",                  0x6002D000, 0x1000 },
-        { "PCNT",    "pulse counter",                    0x60017000, 0x1000 },
         { "LCD_CAM", "parallel LCD and camera interface",  0x60041000, 0x1000 },
         { "USB-OTG", "USB OTG controller (TinyUSB)",     0x60080000, 0x40000 },
         // The two radio windows share a name, so the user hears about the radio once
@@ -351,6 +355,20 @@ void Esp32S3::routingChanged()
     m_gpio->releasePads();
     for( Esp32Module* m : m_modules ) m->updateRouting();
     m_gpio->updatePads();
+}
+
+void Esp32S3::padsChanged() { if( m_pcnt ) m_pcnt->padsChanged(); }
+
+uint64_t Esp32S3::qemuGrantedPs() { return m_link ? m_link->grantedPs() : 0; }
+
+uint64_t Esp32S3::syncStepNs()
+{
+    uint64_t step = 0;
+    for( Esp32Module* m : m_modules ){
+        uint64_t s = m->syncStepNs();
+        if( s && (!step || s < step) ) step = s;
+    }
+    return step;
 }
 
 Esp32Module* Esp32S3::moduleAt( uint32_t addr )

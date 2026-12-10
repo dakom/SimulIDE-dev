@@ -8,6 +8,7 @@
 #include "circuit.h"
 #include "simulator.h"
 #include "e-node.h"
+#include "contactbounce.h"
 
 MechContact::MechContact( QString type, QString id )
            : Component( type, id )
@@ -21,9 +22,16 @@ MechContact::MechContact( QString type, QString id )
     m_closed = false;
     m_ButHidden = false;
 
+    m_bounce = new ContactBounce( id+"-bounce", [this]( bool c ){ setContacts( c ); } );
+
     Simulator::self()->addToUpdateList( this );
 }
-MechContact::~MechContact(){}
+MechContact::~MechContact(){ delete m_bounce; }
+
+double MechContact::bounceTime() { return m_bounce->bounceTime(); }
+void   MechContact::setBounceTime( double t ) { m_bounce->setBounceTime( t ); }
+int    MechContact::bounces() { return m_bounce->bounces(); }
+void   MechContact::setBounces( int n ) { m_bounce->setBounces( n ); }
 
 void MechContact::stamp()
 {
@@ -37,14 +45,21 @@ void MechContact::stamp()
 
         if( m_numthrows > 1 ) m_ePin[ epinN+2 ]->setEnode( enode );
     }
-    setSwitch( m_nClose );
+    m_closed = m_nClose;
+    m_changed = true;
+    m_bounce->reset( m_nClose );    // Initial state: no bounce
 }
 
 void MechContact::setSwitch( bool closed )
 {
     m_changed = true;
     m_closed = closed;
+    m_bounce->set( closed );         // Bounces if the contact has a bounce time
+}
 
+void MechContact::setContacts( bool closed )
+{
+    if( (int)m_switches.size() < m_numPoles*m_numthrows ) return;
     for( int i=0; i<m_numPoles; i++ )
     {
         int switchN = i*m_numthrows;
@@ -62,6 +77,7 @@ void MechContact::setSwitch( bool closed )
 void MechContact::remove()
 {
     for( eResistor* res : m_switches ) delete res;
+    m_switches.clear();
     Component::remove();
 }
 

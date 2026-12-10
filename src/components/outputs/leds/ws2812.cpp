@@ -4,12 +4,17 @@
  ***( see copyright.txt file at root folder )*******************************/
 
 #include <QPainter>
+#include <cmath>
 
 #include "ws2812.h"
 #include "itemlibrary.h"
 #include "simulator.h"
 #include "circuit.h"
 #include "iopin.h"
+#include "pin.h"
+#include "e-pin.h"
+#include "e-resistor.h"
+#include "simwarning.h"
 
 #include "intprop.h"
 #include "doubleprop.h"
@@ -43,11 +48,30 @@ WS2812::WS2812( QString type, QString id )
     m_T1L = 400; // ns
 
     m_rgb.resize( 3 );
-    m_pin.resize( 2 );
+    m_pin.resize( 4 );
 
     m_pin[0] = m_clkPin = new IoPin( 180, QPoint(-12,0), id+"-InPin", 0, this, input );
     m_pin[1] = m_output = new IoPin(   0, QPoint( 12,0), id+"-OutPin",1, this, output );
     m_output->setOutHighV( 5 );
+
+    m_pin[2] = m_vdd = new Pin( 90, QPoint( 0,-16 ), id+"-VddPin", 2, this );
+    m_vdd->setColor( QColor( 200, 40, 40 ) );
+    m_vdd->setLabelText("+");
+    m_pin[3] = m_gnd = new Pin( 90, QPoint( 8,-16 ), id+"-GndPin", 3, this );
+    m_gnd->setLabelText("-");
+
+    m_load = new eResistor( id+"-load" );
+    m_loadPin[0] = new ePin( id+"-load-ePin0", 0 );
+    m_loadPin[1] = new ePin( id+"-load-ePin1", 1 );
+    m_load->setEpin( 0, m_loadPin[0] );
+    m_load->setEpin( 1, m_loadPin[1] );
+    m_load->setAdmit( 0 );
+
+    m_powered = true;
+    m_supplyV = 5;
+    m_idleCurrent = 1e-3;
+    m_chanCurrent = 20e-3;
+    m_current = 0;
 
     m_cols = 1;
     m_rows = 1;
@@ -79,13 +103,95 @@ WS2812::WS2812( QString type, QString id )
         new IntProp<WS2812>("T1L", tr("1, Low time"),"_ns"
                             , this, &WS2812::t1L, &WS2812::setT1L ),
     }, groupNoCopy} );
+
+    addPropGroup( { tr("Power"), {
+        new ComProperty("", tr("Connect + (VDD) and - (GND) to use these"),"","",0),
+        new DoubProp<WS2812>("IdleCurrent", tr("Current per LED, dark"), "A"
+                            , this, &WS2812::idleCurrent, &WS2812::setIdleCurrent ),
+        new DoubProp<WS2812>("ChannelCurrent", tr("Current per colour at full brightness"), "A"
+                            , this, &WS2812::channelCurrent, &WS2812::setChannelCurrent ),
+    }, groupNoCopy} );
 }
-WS2812::~WS2812() { }
+WS2812::~WS2812()
+{
+    delete m_load;
+    delete m_loadPin[0];
+    delete m_loadPin[1];
+}
+
+void WS2812::stamp()
+{
+    eClockedDevice::stamp();
+    m_loadPin[0]->setEnode( m_vdd->getEnode() );
+    m_loadPin[1]->setEnode( m_gnd->getEnode() );
+    m_load->setAdmit( 0 );
+    if( m_vdd->isConnected() ) m_vdd->changeCallBack( this );
+    if( m_gnd->isConnected() ) m_gnd->changeCallBack( this );
+    m_powered = !m_vdd->isConnected();   // Powered: wait for the supply to come up
+    m_inPulse = m_reachedHigh = m_weakWarned = false;
+    m_weakMax = 0;
+    m_supplyV = 0;
+    updateSupply();
+}
+
+void WS2812::updateSupply()
+{
+    if( !m_vdd->isConnected() ){          // As before: an ideal supply
+        m_powered = true;
+        m_clkPin->setInputHighV( 2.5 );
+        m_clkPin->setInputLowV( 2.5 );
+        m_output->setOutHighV( 5 );
+        return;
+    }
+    double gnd = m_gnd->isConnected() ? m_gnd->getVoltage() : 0;
+    double vdd = m_vdd->getVoltage();
+    m_supplyV = vdd - gnd;
+
+    // WS2812B datasheet: VDD 3.5..5.3 V, VIH 0.7 VDD, VIL 0.3 VDD
+    m_clkPin->setInputHighV( gnd + 0.7*m_supplyV );
+    m_clkPin->setInputLowV(  gnd + 0.3*m_supplyV );
+    m_output->setOutHighV( vdd );
+    m_output->setOutLowV( gnd );
+
+    bool powered = m_supplyV >= 3.5;
+    if( powered != m_powered )
+    {
+        m_powered = powered;              // Power on or brown-out: LEDs off, data from scratch
+        for( int i=0; i<m_leds; i++ ) m_led[i] = QColor( 0, 0, 0 );
+        m_data = m_word = m_byte = 0;
+        m_bit  = 7;
+        m_output->scheduleState( false, 0 );
+    }
+    currentChanged();
+}
+
+double WS2812::supplyCurrent()
+{
+    if( !m_vdd->isConnected() || !m_powered ) return 0;
+    double sum = 0;
+    for( int i=0; i<m_leds; i++ )
+        sum += m_led[i].red() + m_led[i].green() + m_led[i].blue();
+    return m_leds*m_idleCurrent + sum/255.0*m_chanCurrent;
+}
+
+void WS2812::currentChanged()   // Apply the new load soon: a frame changes many LEDs at once
+{
+    if( !m_vdd->isConnected() || !m_gnd->isConnected() ) return;
+    if( !eventTime ) Simulator::self()->addEvent( 1000000, this );   // 1 us
+}
+
+void WS2812::runEvent()
+{
+    m_current = supplyCurrent();
+    double v = m_supplyV > 0.5 ? m_supplyV : 0.5;   // A load that draws m_current at this voltage
+    m_load->setAdmit( m_current/v );
+}
 
 void WS2812::updateStep() { update(); }
 
 void WS2812::initialize()
 {
+    m_current = 0;
     for( int i=0; i<m_leds; i++ ) m_led[i] = QColor( 0, 0, 0 );
     m_lastTime = 0;
     m_data = 0;
@@ -96,7 +202,35 @@ void WS2812::initialize()
 
 void WS2812::voltChanged()
 {
+    if( m_vdd->isConnected() )
+    {
+        double gnd = m_gnd->isConnected() ? m_gnd->getVoltage() : 0;
+        if( fabs( m_vdd->getVoltage() - gnd - m_supplyV ) > 0.01 ) updateSupply();
+        if( !m_powered ) return;
+
+        double gndV = m_gnd->isConnected() ? m_gnd->getVoltage() : 0;
+        double din = m_clkPin->getVoltage() - gndV;
+        double high = 0.7*m_supplyV;
+        if( din > 0.2*m_supplyV ){                     // In a pulse
+            if( !m_inPulse ){ m_inPulse = true; m_reachedHigh = false; m_weakMax = 0; }
+            if( din >= high ) m_reachedHigh = true;
+            if( din > m_weakMax ) m_weakMax = din;
+        }
+        else if( m_inPulse ){                          // It ended
+            m_inPulse = false;
+            if( !m_reachedHigh && !m_weakWarned ){     // ...without ever being a high
+                m_weakWarned = true;
+                simWarning( idLabel(), QString("DIN only reaches %1 V, below the %2 V the strip needs "
+                    "for a high (0.7 x VDD at %3 V), so it ignores the data. Drive it through a 5 V "
+                    "buffer like the 74AHCT125.").arg( m_weakMax, 0, 'f', 2 ).arg( high, 0, 'f', 2 )
+                    .arg( m_supplyV, 0, 'f', 2 ) );
+            }
+        }
+    }
     updateClock();
+    // Only edges count: callbacks from VDD and GND (the supply moving with the load) must not
+    // restart the pulse timing
+    if( m_clkState != Clock_Rising && m_clkState != Clock_Falling ) return;
 
     uint64_t CircTime = Simulator::self()->circTime();
     uint64_t time = CircTime - m_lastTime;
@@ -154,7 +288,8 @@ void WS2812::saveBit( bool bit )
 
         if( ++m_byte > 2 )
         {
-            m_led[ m_word ] = QColor( m_rgb[1], m_rgb[0], m_rgb[2] );
+            QColor c( m_rgb[1], m_rgb[0], m_rgb[2] );
+            if( c != m_led[ m_word ] ){ m_led[ m_word ] = c; currentChanged(); }
             m_byte = 0;
             m_word++;
 }   }   }

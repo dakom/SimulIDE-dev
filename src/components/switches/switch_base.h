@@ -8,6 +8,7 @@
 #include "mech_contact.h"
 
 class CustomButton;
+class ComProperty;
 class QGraphicsProxyWidget;
 
 class SwitchBase : public MechContact
@@ -31,6 +32,8 @@ class SwitchBase : public MechContact
 
         virtual void onbuttonclicked();
         virtual void keyEvent( QString key, bool pressed ){;}
+
+        QList<ComProperty*> bounceProps();   // Contact bounce: time and count
 
     protected:
         //virtual void setflip() override;

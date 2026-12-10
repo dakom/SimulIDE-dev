@@ -8,6 +8,7 @@
 #include "switch.h"
 #include "itemlibrary.h"
 #include "simulator.h"
+#include "contactbounce.h"
 #include "e-node.h"
 #include "pin.h"
 #include "custombutton.h"
@@ -57,6 +58,7 @@ Switch::Switch( QString type, QString id )
         new BoolProp<Switch>("Checked", "", ""
                             , this, &Switch::checked, &Switch::setChecked, propHidden ),
     },0} );
+    addPropGroup( { tr("Bounce"), bounceProps(), 0 } );
 }
 Switch::~Switch(){}
 
@@ -64,6 +66,7 @@ void Switch::stamp()
 {
     MechContact::stamp();
     onbuttonclicked();
+    m_bounce->reset( m_closed );     // Initial state: no bounce
 }
 
 void Switch::setLinkedValue( double v, int i )

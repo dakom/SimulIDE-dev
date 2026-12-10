@@ -8,6 +8,8 @@
 #include "component.h"
 #include "e-resistor.h"
 
+class ContactBounce;
+
 class MechContact : public Component, public eElement
 {
     public:
@@ -30,12 +32,19 @@ class MechContact : public Component, public eElement
         virtual void  SetupSwitches( int poles, int throws );
         void  SetupButton();
 
+        double bounceTime();
+        void setBounceTime( double t );
+        int  bounces();
+        void setBounces( int n );
+
     protected:
         void paint( QPainter* p, const QStyleOptionGraphicsItem* o, QWidget* w ) override;
 
         virtual void setSwitch( bool on );
+        void setContacts( bool closed );   // Set the resistors (ContactBounce calls it)
 
         std::vector<eResistor*> m_switches;
+        ContactBounce* m_bounce;
 
         bool m_closed;
         bool m_nClose;

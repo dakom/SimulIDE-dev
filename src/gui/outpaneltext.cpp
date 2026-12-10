@@ -3,6 +3,8 @@
  *                                                                         *
  ***( see copyright.txt file at root folder )*******************************/
 
+#include <QThread>
+
 #include "outpaneltext.h"
 #include "mainwindow.h"
 #include "simulator.h"
@@ -35,21 +37,30 @@ OutPanelText::~OutPanelText(){}
 
 void OutPanelText::appendLine( const QString text )
 {
-    m_textBuffer.append( text+"\n" );
-    if( !Simulator::self() || !Simulator::self()->isRunning() )
+    {   // Any thread: qDebug() lines from the simulation thread come here too
+        QMutexLocker lock( &m_bufferMutex );
+        m_textBuffer.append( text+"\n" );
+    }
+    if( !Simulator::self() || !Simulator::self()->isRunning() )   // No timer to flush it
     {
-        updateStep();
-        repaint();
+        if( QThread::currentThread() == thread() ){
+            updateStep();
+            repaint();
+        }   // From the simulation thread (a last line while stopping): only the GUI touches widgets
+        else QMetaObject::invokeMethod( this, [this](){ updateStep(); }, Qt::QueuedConnection );
     }
 }
 
 void OutPanelText::updateStep()
 {
-    if( m_textBuffer.isEmpty() ) return;
-
+    QString text;
+    {
+        QMutexLocker lock( &m_bufferMutex );
+        if( m_textBuffer.isEmpty() ) return;
+        text.swap( m_textBuffer );
+    }
     moveCursor( QTextCursor::End );
-    insertPlainText( m_textBuffer );
-    m_textBuffer.clear();
+    insertPlainText( text );
 
     if( this->document()->characterCount() > 100000 )
         setPlainText( this->toPlainText().right( 90000 ) );

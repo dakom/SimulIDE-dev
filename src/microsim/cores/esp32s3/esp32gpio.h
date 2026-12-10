@@ -40,7 +40,9 @@ class Esp32Gpio : public Esp32Module, public eElement
         // Routing, for peripherals: pads whose output is peripheral signal `sig`
         // (GPIO matrix FUNCx_OUT_SEL, or an IO_MUX function), and the pad feeding input signal `sig`.
         QList<int> outPads( int sig );
-        int  inPad( int sig );                     // -1: unrouted, or a constant (0x38/0x3C)
+        int  inPad( int sig );                     // -1: unrouted, or a constant input
+        int  inSource( int sig );                  // inPad(), or the constants 0x38 (1) / 0x3C (0)
+        bool inInverted( int sig );                // GPIO_FUNCy_IN_INV_SEL
 
         // Re-route all pads after an IO_MUX or matrix change (called by the chip)
         void releasePads();
@@ -62,6 +64,7 @@ class Esp32Gpio : public Esp32Module, public eElement
         uint64_t m_status;
         uint32_t m_pinReg[kPads];
         uint32_t m_inSel[256];
+        uint64_t m_overWarned;                     // Pads already reported above 3.6 V
         uint32_t m_outSel[kPads];
         uint32_t m_ioMux[kPads];
         uint32_t m_pinCtrl;

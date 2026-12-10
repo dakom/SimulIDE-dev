@@ -62,6 +62,7 @@ QemuLink::QemuLink( Esp32S3* chip, QString id )
     m_listenFd = -1;
     m_fd       = -1;
     m_quantumNs = 10000;
+    m_grantedPs = 0;
     m_basePs = 0;
     m_connected = false;
     m_exited = false;
@@ -97,6 +98,7 @@ bool QemuLink::start( QString program, QStringList args, std::vector<Window> win
     for( uint64_t& s : m_statMsgs ) s = 0;
     m_statWaitNs = m_statEvents = 0;
     m_quantumNs = quantumNs;
+    m_grantedPs = 0;
     m_connected = false;
     m_windows = windows;
     m_irqSources = irqSources;
@@ -323,7 +325,10 @@ void QemuLink::apply( Msg* msg )
             uint64_t t = sb_get_u64( msg->data );
             m_chip->qemuPc( sb_get_u32( msg->data+8 ) );
             queueIrqs();
-            sb_put_u64( p, t + m_quantumNs );
+            uint64_t step = m_chip->syncStepNs();      // Shorter while a block needs it
+            if( !step || step > m_quantumNs ) step = m_quantumNs;
+            sb_put_u64( p, t + step );
+            m_grantedPs = toPs( t + step );
             queue( SB_RUN_UNTIL, p, SB_RUN_UNTIL_SIZE );
             if( !flush() ) fail("Lost the connection to QEMU.");
         } break;

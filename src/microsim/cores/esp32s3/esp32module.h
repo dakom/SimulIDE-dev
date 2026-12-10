@@ -58,6 +58,10 @@ class Esp32Module
         // QemuLink caps it at one quantum. See "Read leases" in simulide_bridge_proto.h.
         virtual int64_t readLease( uint32_t /*offset*/ ) { return -1; }
 
+        // The longest QEMU may run before it next syncs (and sees interrupts), in ns, while this
+        // block needs a fast interrupt response (an RMT refill); 0: the quantum will do
+        virtual uint64_t syncStepNs() { return 0; }
+
         // true: reading this register changes others (popping a FIFO changes its count), so
         // QEMU must drop every lease it holds
         virtual bool readHasSideEffects( uint32_t /*offset*/ ) { return false; }

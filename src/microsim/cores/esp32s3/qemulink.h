@@ -46,6 +46,9 @@ class QemuLink : public eElement
 
         uint64_t toPs( uint64_t qemuNs ) { return qemuNs*1000 + m_basePs; }
 
+        // The time (ps) QEMU may already have run to: what it was last granted
+        uint64_t grantedPs() { return m_grantedPs; }
+
     private:
         struct Msg {
             uint16_t type;
@@ -70,6 +73,7 @@ class QemuLink : public eElement
 
         uint64_t m_quantumNs;
         uint64_t m_basePs;
+        uint64_t m_grantedPs;
 
         // Until the handshake is done (simulation thread)
         bool m_connected;

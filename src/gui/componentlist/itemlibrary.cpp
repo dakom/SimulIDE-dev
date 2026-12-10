@@ -89,6 +89,9 @@
 #include "probe.h"
 #include "potentiometer.h"
 #include "push.h"
+#include "fuse.h"
+#include "ahct125.h"
+#include "rotaryencoder.h"
 #include "rail.h"
 #include "rectangle.h"
 #include "relay.h"
@@ -172,6 +175,7 @@ void ItemLibrary::loadItems()
     addItem( new LibraryItem( QObject::tr("Switches"), "", "","Switches", nullptr ) );
     addItem( Push::libraryItem() );
     addItem( Switch::libraryItem() );
+    addItem( RotaryEncoder::libraryItem() );
     addItem( SwitchDip::libraryItem() );
     addItem( Relay::libraryItem() );
     addItem( KeyPad::libraryItem() );
@@ -179,6 +183,7 @@ void ItemLibrary::loadItems()
     addItem( new LibraryItem( QObject::tr("Passive"), "", "","Passive", nullptr ) );
     addItem( new LibraryItem( QObject::tr("Resistors"), "Passive", "resistors.png","Resistors", nullptr ) );
     addItem( Resistor::libraryItem() );
+    addItem( Fuse::libraryItem() );
     addItem( ResistorDip::libraryItem() );
     addItem( Potentiometer::libraryItem() );
     addItem( VarResistor::libraryItem() );
@@ -281,6 +286,7 @@ void ItemLibrary::loadItems()
     addItem( new LibraryItem( QObject::tr("Logic"), "", "","Logic", nullptr ) );
     addItem( new LibraryItem( QObject::tr("Gates"), "Logic", "gates.png","Gates", nullptr ) );
     addItem( Buffer::libraryItem() );
+    addItem( Ahct125::libraryItem() );
     addItem( AndGate::libraryItem() );
     addItem( OrGate::libraryItem() );
     addItem( XorGate::libraryItem() );

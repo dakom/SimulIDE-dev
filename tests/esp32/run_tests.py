@@ -66,8 +66,78 @@ def check_reset(trace, out):
     return ok, "boots at %s ms (expect 250, 750, 1250)" % ", ".join("%.1f" % b for b in boots)
 
 def check_stubs(trace, out):
-    ok = re.search(r"WARNING .*RMT.*isn't simulated", out) is not None
-    return ok, "SimulIDE named the unsimulated RMT" if ok else "no warning about the RMT"
+    ok = re.search(r"WARNING .*MCPWM.*isn't simulated", out) is not None
+    return ok, "SimulIDE named the unsimulated MCPWM" if ok else "no warning about the MCPWM"
+
+def check_input(trace, out):
+    # Every contact change shows as an edge in the trace, bounces included: per encoder quarter
+    # step 1 + 2*2 edges ((5+2+1) detents * 4 = 32 steps), per button change 1 + 2*3 (4 changes)
+    enc = len([1 for t, g, s in trace if g in (5, 6) and s.startswith("in ")])
+    btn = len([1 for t, g, s in trace if g == 7 and s.startswith("in ")])
+    warns = re.findall(r"WARNING .*?GPIO(\d+) is at ([\d.]+) V", out)
+    ok = enc == 160 and btn == 28 and warns == [("10", "5.00")]
+    return ok, "%d encoder edges (expect 160), %d SET edges (expect 28), overvoltage warnings %s (expect GPIO10 at 5.00 V)" % (
+        enc, btn, ", ".join("GPIO%s at %s V" % w for w in warns) or "none")
+
+def ws2812_frames(trace, gpio):
+    """Decode WS2812 frames from a pin's trace: [(bytes, [high times], [low times])].
+    A low longer than 50 us ends a frame."""
+    e = [(t, s) for t, s in edges(trace, gpio) if s in ("high", "low")]
+    frames, bits, highs, lows = [], [], [], []
+    for (t0, s0), (t1, s1) in zip(e, e[1:]):
+        us = (t1 - t0) * 1000
+        if s0 == "high":
+            highs.append(us)
+            bits.append(1 if us > 0.6 else 0)
+        elif us > 50:
+            if bits:
+                frames.append((bits, highs, lows))
+            bits, highs, lows = [], [], []
+        else:
+            lows.append(us)
+    if bits:
+        frames.append((bits, highs, lows))
+    out = []
+    for bits, highs, lows in frames:
+        data = bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits) - 7, 8))
+        out.append((data, highs, lows))
+    return out
+
+def check_rmt(trace, out):
+    frames = ws2812_frames(trace, 18)
+    expect = []
+    for f in range(2):
+        b = bytearray()
+        for i in range(88):
+            for v in (i, 255 - i, (3 * i) & 255):
+                b.append((~v & 255) if f else v)
+        expect.append(bytes(b))
+    if len(frames) != 2:
+        return False, "%d frames on GPIO18 (expect 2)" % len(frames)
+    why, ok = [], True
+    for n, ((data, highs, lows), want) in enumerate(zip(frames, expect)):
+        good = data == want
+        timing = all(abs(h - 0.3) < 1e-3 or abs(h - 0.9) < 1e-3 for h in highs) and \
+                 all(abs(l - 0.3) < 1e-3 or abs(l - 0.9) < 1e-3 for l in lows)
+        ok &= good and timing
+        bad = next((i for i in range(min(len(data), len(want))) if data[i] != want[i]), None)
+        why.append("frame %d: %d bytes%s, %s" % (n, len(data), "" if good else
+                   " WRONG (first bad byte %s)" % bad, "0.3/0.9 us exact" if timing else "timing off"))
+    under = re.search(r"WARNING .*underrun", out)
+    if under:
+        ok = False
+        why.append("underrun warning")
+    return ok, "; ".join(why)
+
+def check_strip(trace, out):
+    weakB = re.search(r"WARNING StripB: DIN only reaches 3\.\d+ V", out) is not None
+    weakA = "WARNING StripA: DIN" in out
+    fuse = re.search(r"WARNING Fuse-3: blew at ([\d.]+) ms: ([\d.]+) A", out)
+    under = "underrun" in out
+    ok = weakB and not weakA and fuse is not None and not under
+    return ok, "strip B weak-data warning: %s; strip A: %s; fuse: %s" % (
+        "yes" if weakB else "MISSING", "none" if not weakA else "WRONGLY WARNED",
+        "blew at %s ms at %s A" % fuse.groups() if fuse else "DIDN'T BLOW")
 
 RADIO = r"WARNING .*Wi-Fi and Bluetooth radio.*isn't simulated"
 
@@ -88,7 +158,15 @@ TESTS = {
     "nano_gpio": (1500, check_gpio, "gpio"),
     # The board's RST pin (EN): hold in reset and reboot. The firmware never gets to finish.
     "nano_reset": (1600, check_reset, "gpio", False),
-    # Firmware using a peripheral nobody simulates (RMT): SimulIDE must say so
+    # M1 controls: a bouncing mechanical encoder and button moved by scripts; 5 V on a pin
+    "input": (1200, check_input),
+    # RMT: 88 WS2812 pixels through 48 words of RMT RAM, refilled by the threshold interrupt
+    "rmt": (400, check_rmt),
+    # M2/M3 electrically: 74AHCT125 buffer, strip supply current, 2 A fuse, weak 3.3 V data
+    "strip": (600, check_strip),
+    # PCNT: ESP-IDF's pulse counter decodes the mechanical encoder in hardware
+    "pcnt": (1200, None),
+    # Firmware using a peripheral nobody simulates (MCPWM): SimulIDE must say so
     "stubs": (300, check_stubs),
     # Firmware starting Wi-Fi: one warning, no dialog, no stop. esp_wifi_start() never returns.
     "wifi": (500, check_wifi, "wifi", False),

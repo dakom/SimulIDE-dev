@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <QMutex>
+
 #include <QPlainTextEdit>
 #include <QSyntaxHighlighter>
 #include <QRegularExpression>
@@ -23,11 +25,12 @@ class OutPanelText : public QPlainTextEdit, public Updatable
 
         void updateStep() override;
 
-        void appendText( const QString text ) { m_textBuffer.append( text ); }
+        void appendText( const QString text ) { QMutexLocker lock( &m_bufferMutex ); m_textBuffer.append( text ); }
         void appendLine( const QString text );
 
     private:
         QString m_textBuffer;
+        QMutex  m_bufferMutex;    // m_textBuffer: the simulation thread appends too
  
         OutHighlighter* m_highlighter;
 };
